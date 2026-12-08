@@ -1,0 +1,635 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #050a18;
+  color: #f6f2e8;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  touch-action: none;
+}
+
+#stage-container {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, #0e1a38 0%, #050a18 85%);
+}
+
+#canvas-mount {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#canvas-mount canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#loading-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, #111f42 0%, #050a18 88%);
+  transition: opacity 0.65s ease, visibility 0.65s ease;
+}
+
+#loading-veil.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loading-card {
+  text-align: center;
+  padding: 24px 36px;
+  border-radius: 14px;
+  background: rgba(244, 239, 226, 0.06);
+  border: 1px solid rgba(244, 239, 226, 0.16);
+}
+
+.loading-eyebrow {
+  margin: 0 0 6px;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  font-style: italic;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 212, 138, 0.85);
+}
+
+.loading-sub {
+  margin: 0;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  font-size: 22px;
+  letter-spacing: 0.04em;
+  color: #f6f2e8;
+}
+
+#holiday-title {
+  position: absolute;
+  top: clamp(8px, 1.8vh, 18px);
+  left: 50%;
+  transform: translate3d(-50%, 10px, 0);
+  text-align: center;
+  pointer-events: none;
+  z-index: 10;
+  opacity: 0;
+  transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  padding: 0 24px;
+  max-width: 92vw;
+}
+
+#holiday-title.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+
+#holiday-title .title-eyebrow {
+  margin: 0 0 4px;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: clamp(11px, 1.2vw, 14px);
+  letter-spacing: 0.14em;
+  color: rgba(255, 220, 150, 0.88);
+  text-shadow: 0 2px 12px rgba(4, 8, 20, 0.85);
+}
+
+#holiday-title h1 {
+  margin: 0;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-weight: 500;
+  font-size: clamp(20px, 2.8vw, 38px);
+  letter-spacing: 0.04em;
+  line-height: 1.12;
+  color: #f6f2e8;
+  text-shadow: 0 4px 20px rgba(4, 8, 20, 0.88);
+}
+
+/* Top-Right 7-Secret Stamp Passport */
+.passport-anchor {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.passport-pill {
+  appearance: none;
+  border: 1px solid rgba(246, 242, 232, 0.22);
+  background: rgba(20, 17, 20, 0.78);
+  color: #f6f2e8;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(3, 6, 14, 0.42);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.passport-pill:hover {
+  background: rgba(42, 32, 28, 0.88);
+  border-color: rgba(255, 207, 107, 0.45);
+}
+
+.passport-pill span {
+  margin-left: 4px;
+  color: #ffcf6b;
+}
+
+.secrets-panel {
+  width: min(290px, calc(100vw - 32px));
+  padding: 14px 15px;
+  border-radius: 12px;
+  background: #f5efe2;
+  color: #3a2115;
+  border: 2px solid #593522;
+  box-shadow: 0 18px 42px rgba(3, 6, 14, 0.6);
+  display: none;
+}
+
+.secrets-panel.is-open {
+  display: block;
+}
+
+.secrets-head {
+  margin: 0 0 2px;
+  font-family: 'Iowan Old Style', Georgia, serif;
+  font-weight: 700;
+  font-size: 15px;
+  color: #731f1a;
+}
+
+.secrets-sub {
+  margin: 0 0 10px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #5d3e2d;
+}
+
+.secrets-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.secret-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: rgba(89, 53, 34, 0.06);
+  font-size: 11.5px;
+}
+
+.secret-item strong {
+  display: block;
+  font-size: 11.5px;
+}
+
+.secret-item small {
+  display: block;
+  font-size: 10.5px;
+  color: #6b4b38;
+}
+
+.secret-stamp {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #8c6b53;
+  border: 1px dashed rgba(89, 53, 34, 0.35);
+}
+
+.secret-item.is-found {
+  background: rgba(164, 45, 38, 0.11);
+}
+
+.secret-item.is-found .secret-stamp {
+  background: #a42d26;
+  color: #fff5e2;
+  border-style: solid;
+  border-color: #6f1d18;
+}
+
+/* Custom Letterpress Card Studio Drawer */
+.card-drawer {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 30;
+  width: min(328px, calc(100vw - 32px));
+  max-height: calc(100dvh - 110px);
+  overflow-y: auto;
+  padding: 15px 16px;
+  border-radius: 14px;
+  background: rgba(246, 240, 227, 0.96);
+  color: #3a2115;
+  border: 2px solid #593522;
+  box-shadow: 0 22px 50px rgba(3, 6, 14, 0.65);
+  transform: translateX(-115%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+  user-select: text;
+}
+
+.card-drawer.is-open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.drawer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+
+.drawer-eyebrow {
+  margin: 0;
+  font-family: 'Iowan Old Style', Georgia, serif;
+  font-style: italic;
+  font-size: 11px;
+  color: #8c3429;
+}
+
+.drawer-header h2 {
+  margin: 2px 0 0;
+  font-family: 'Iowan Old Style', Georgia, serif;
+  font-size: 18px;
+  color: #3a2115;
+}
+
+.close-btn {
+  appearance: none;
+  border: 1px solid rgba(58, 33, 21, 0.2);
+  background: rgba(58, 33, 21, 0.08);
+  color: #3a2115;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.field-label {
+  display: block;
+  margin: 9px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #5a3826;
+}
+
+.paper-input,
+.paper-textarea {
+  width: 100%;
+  border: 1px solid rgba(75, 45, 29, 0.35);
+  border-radius: 8px;
+  background: #fffcf5;
+  color: #2f1a10;
+  font-family: Georgia, serif;
+  font-size: 13px;
+  padding: 7px 10px;
+  outline: none;
+}
+
+.paper-input:focus,
+.paper-textarea:focus {
+  border-color: #a42d26;
+  box-shadow: 0 0 0 2px rgba(164, 45, 38, 0.16);
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.chip-btn {
+  appearance: none;
+  border: 1px solid rgba(75, 45, 29, 0.25);
+  background: rgba(255, 252, 245, 0.8);
+  color: #4a2a1a;
+  font-size: 10.5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.chip-btn:hover {
+  background: #efe3cf;
+}
+
+.motif-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.motif-btn {
+  appearance: none;
+  border: 1px solid rgba(75, 45, 29, 0.28);
+  background: #fffcf5;
+  color: #3a2115;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.motif-btn.is-active {
+  background: #8c2a23;
+  border-color: #6b1d17;
+  color: #fff6e8;
+}
+
+.seal-row {
+  display: flex;
+  gap: 10px;
+  margin: 4px 0 12px;
+}
+
+.seal-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 250, 240, 0.85);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.seal-swatch.is-active {
+  outline: 2px solid #3a2115;
+  outline-offset: 2px;
+  transform: scale(1.1);
+}
+
+.primary-print-btn {
+  width: 100%;
+  appearance: none;
+  border: 1px solid #6b1d17;
+  background: linear-gradient(180deg, #b53a31 0%, #8f2821 100%);
+  color: #fff7eb;
+  font-family: Georgia, serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(143, 40, 33, 0.35);
+}
+
+.primary-print-btn:hover {
+  filter: brightness(1.06);
+}
+
+.drawer-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.secondary-action-btn {
+  appearance: none;
+  border: 1px solid rgba(75, 45, 29, 0.32);
+  background: #fffaf0;
+  color: #3a2115;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.secondary-action-btn:hover {
+  background: #efe3cf;
+}
+
+/* Floating Hotspot Hover Tag */
+.hotspot-tooltip {
+  position: fixed;
+  z-index: 35;
+  pointer-events: none;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(246, 240, 227, 0.96);
+  color: #3a2115;
+  border: 1px solid #5e3824;
+  font-size: 11.5px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(3, 6, 14, 0.45);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  white-space: nowrap;
+}
+
+.hotspot-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Toast Celebration Banner */
+.workshop-toast {
+  position: absolute;
+  top: 68px;
+  left: 50%;
+  transform: translate3d(-50%, -10px, 0);
+  z-index: 32;
+  pointer-events: none;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(145, 42, 34, 0.92);
+  border: 1px solid rgba(255, 224, 156, 0.55);
+  color: #fff6e6;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 10px 28px rgba(3, 6, 14, 0.55);
+  opacity: 0;
+  transition: opacity 0.28s ease, transform 0.28s ease;
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workshop-toast.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.explore-hint {
+  position: absolute;
+  bottom: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(14, 18, 30, 0.66);
+  border: 1px solid rgba(246, 242, 232, 0.14);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: rgba(246, 242, 232, 0.84);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explore-hint.is-visible {
+  opacity: 1;
+}
+
+.controls-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(20, 17, 20, 0.78);
+  border: 1px solid rgba(246, 242, 232, 0.18);
+  box-shadow: 0 10px 30px rgba(3, 6, 14, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  max-width: calc(100vw - 20px);
+}
+
+.preset-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.renderer-pill {
+  padding: 4px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(246, 242, 232, 0.64);
+  white-space: nowrap;
+}
+
+.divider {
+  width: 1px;
+  height: 16px;
+  flex-shrink: 0;
+  background: rgba(246, 242, 232, 0.16);
+}
+
+.ctrl-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #f6f2e8;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  padding: 5px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.ctrl-btn:hover {
+  background: rgba(246, 242, 232, 0.12);
+}
+
+.ctrl-btn:focus-visible {
+  outline: 2px solid #ffcf6b;
+  outline-offset: 2px;
+}
+
+.ctrl-btn.is-active {
+  background: rgba(255, 207, 107, 0.20);
+  border-color: rgba(255, 207, 107, 0.45);
+  color: #ffe3a3;
+}
+
+.ctrl-btn.is-accent {
+  background: rgba(180, 56, 46, 0.38);
+  border-color: rgba(226, 114, 96, 0.48);
+  color: #fff2e8;
+}
+
+.ctrl-btn.is-warm {
+  background: rgba(196, 146, 62, 0.26);
+  border-color: rgba(255, 207, 107, 0.42);
+  color: #ffebbd;
+}
+
+@media (max-width: 1020px) {
+  .controls-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 18px;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .preset-group {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .divider {
+    display: none;
+  }
+
+  .explore-hint {
+    display: none;
+  }
+}

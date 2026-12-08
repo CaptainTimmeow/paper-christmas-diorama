@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Winterlight Printing Co. — Paper Pop-Up Christmas Workshop</title>
+  </head>
+  <body>
+    <main id="stage-container" aria-label="Interactive 3D Paper Pop-Up Christmas Workshop">
+      <div id="canvas-mount"></div>
+
+      <div id="loading-veil" aria-live="polite">
+        <div class="loading-card">
+          <p class="loading-eyebrow">Folding cardstock &amp; mixing watercolors</p>
+          <p class="loading-sub">Winterlight Printing Co.</p>
+        </div>
+      </div>
+
+      <header id="holiday-title" aria-hidden="false">
+        <p class="title-eyebrow">A Christmas Pop-Up Tale</p>
+        <h1>Winterlight Printing Co.</h1>
+      </header>
+
+      <!-- Top-right 7-Secret Stamp Passport -->
+      <div class="passport-anchor">
+        <button id="btn-secrets" type="button" class="passport-pill" title="View hidden holiday workshop secrets">
+          🎄 Secrets <span id="secrets-count">0 / 7</span>
+        </button>
+        <section id="secrets-panel" class="secrets-panel" aria-label="Workshop Secrets Checklist">
+          <p class="secrets-head">Workshop Stamp Passport</p>
+          <p class="secrets-sub">Click props around the diorama to unlock the Master Printer Seal.</p>
+          <ul id="secrets-list" class="secrets-list"></ul>
+        </section>
+      </div>
+
+      <!-- Custom Letterpress Card Studio Drawer -->
+      <aside id="card-drawer" class="card-drawer" aria-label="Custom Letterpress Card Studio">
+        <div class="drawer-header">
+          <div>
+            <p class="drawer-eyebrow">Bespoke Letterpress</p>
+            <h2>Print Your Holiday Card</h2>
+          </div>
+          <button id="btn-close-drawer" type="button" class="close-btn" aria-label="Close card studio">✕</button>
+        </div>
+
+        <label class="field-label" for="card-to">Recipient (optional)</label>
+        <input id="card-to" class="paper-input" type="text" maxlength="36" placeholder="e.g. Clara &amp; Oliver" />
+
+        <label class="field-label" for="card-msg">Greeting Message</label>
+        <textarea id="card-msg" class="paper-textarea" rows="3" maxlength="110"></textarea>
+        <div id="msg-presets" class="chip-row"></div>
+
+        <label class="field-label" for="card-from">Signed By</label>
+        <input id="card-from" class="paper-input" type="text" maxlength="40" placeholder="Winterlight Printing Workshop" />
+
+        <span class="field-label">Watercolor Motif</span>
+        <div class="motif-grid">
+          <button type="button" class="motif-btn" data-motif="holly">Holly</button>
+          <button type="button" class="motif-btn" data-motif="robin">Robin</button>
+          <button type="button" class="motif-btn" data-motif="star">Star</button>
+          <button type="button" class="motif-btn" data-motif="sleigh">Sleigh</button>
+        </div>
+
+        <span class="field-label">Wax Seal Color</span>
+        <div id="seal-swatches" class="seal-row"></div>
+
+        <button id="btn-print-card" type="button" class="primary-print-btn">
+          🖨 Print on Letterpress!
+        </button>
+        <div class="drawer-actions">
+          <button id="btn-share-card" type="button" class="secondary-action-btn">🔗 Share Link</button>
+          <button id="btn-save-png" type="button" class="secondary-action-btn">📸 Save PNG</button>
+        </div>
+      </aside>
+
+      <div id="hotspot-tooltip" class="hotspot-tooltip" role="status" aria-live="polite"></div>
+      <div id="workshop-toast" class="workshop-toast" role="status" aria-live="polite"></div>
+
+      <div id="explore-hint" class="explore-hint" aria-live="polite">
+        Drag to orbit · Scroll to zoom · Click props, bunny, bear, postbox &amp; envelope
+      </div>
+
+      <aside class="controls-bar" aria-label="Commercial and diorama controls">
+        <span id="renderer-pill" class="renderer-pill" title="Active graphics backend">Init</span>
+        <span class="divider" aria-hidden="true"></span>
+        <button id="btn-replay" type="button" class="ctrl-btn is-accent" title="Replay 15-second commercial film">
+          ▶ Replay Film
+        </button>
+        <button id="btn-write-card" type="button" class="ctrl-btn is-warm" title="Customize and print your own greeting card">
+          ✒ Write Card
+        </button>
+        <div class="preset-group" role="group" aria-label="Camera views">
+          <button type="button" class="ctrl-btn preset-btn" data-preset="wide">Workshop</button>
+          <button type="button" class="ctrl-btn preset-btn" data-preset="sideLamp">Side Lamp</button>
+          <button type="button" class="ctrl-btn preset-btn" data-preset="bunnyDesk">Bunny Desk</button>
+          <button type="button" class="ctrl-btn preset-btn" data-preset="bunnyLadder">Ladder</button>
+          <button type="button" class="ctrl-btn preset-btn" data-preset="pressBear">Press Bear</button>
+          <button type="button" class="ctrl-btn preset-btn" data-preset="openCard">Open Card</button>
+        </div>
+        <span class="divider" aria-hidden="true"></span>
+        <button id="btn-snow" type="button" class="ctrl-btn" aria-pressed="false" title="Toggle snow intensity">
+          ❄ Snow: Cozy
+        </button>
+        <button id="btn-snap" type="button" class="ctrl-btn is-active" aria-pressed="true" title="Toggle 12fps stop-motion snap cadence">
+          12fps: On
+        </button>
+        <button id="btn-sound" type="button" class="ctrl-btn" aria-pressed="false" title="Toggle subtle foley paper & switch sounds">
+          Sound: Off
+        </button>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
