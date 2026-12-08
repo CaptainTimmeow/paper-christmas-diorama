@@ -8,7 +8,8 @@ export interface LightingHandles {
   dormerLight: THREE.PointLight;
   sconceSpot: THREE.SpotLight;
   sconceBulbMat: THREE.MeshStandardMaterial;
-  lanternBulbMat: THREE.MeshStandardMaterial;
+  lanternLeftBulbMat: THREE.MeshStandardMaterial;
+  lanternRightBulbMat: THREE.MeshStandardMaterial;
   lanternLights: THREE.PointLight[];
   workshopWarmLights: THREE.PointLight[];
   treeFairyLight: THREE.PointLight;
@@ -20,7 +21,11 @@ export interface LightingHandles {
     treeMode?: TreeLightMode;
     finaleShimmer?: number;
   }) => void;
-  updateLights: (t: number, animTime: number) => {
+  updateLights: (
+    t: number,
+    animTime: number,
+    awaitingSpark?: boolean,
+  ) => {
     dormersLit: boolean;
     sconceLit: boolean;
     workshopLit: boolean;
@@ -32,7 +37,8 @@ export function createLightingDirector(
   dormerLeftBackingMat: THREE.MeshStandardMaterial,
   dormerRightBackingMat: THREE.MeshStandardMaterial,
   sconceBulbMat: THREE.MeshStandardMaterial,
-  lanternBulbMat: THREE.MeshStandardMaterial,
+  lanternLeftBulbMat: THREE.MeshStandardMaterial,
+  lanternRightBulbMat: THREE.MeshStandardMaterial,
   interiorBackMat: THREE.MeshStandardMaterial,
 ): LightingHandles {
   // =========================================================================
@@ -62,7 +68,7 @@ export function createLightingDirector(
   scene.add(moonKey.target);
 
   // =========================================================================
-  // GROUP 1 (t >= 0.95s): UPPER DORMER ARCHED WINDOWS
+  // GROUP 1: UPPER DORMER ARCHED WINDOWS
   // =========================================================================
   const dormerLight = new THREE.PointLight('#ffb047', 0, 5.2, 1.5);
   dormerLight.position.set(0, 1.25, 1.05);
@@ -70,7 +76,7 @@ export function createLightingDirector(
   scene.add(dormerLight);
 
   // =========================================================================
-  // GROUP 2 (t >= 2.05s): LEFT BRICK WALL GOOSENECK SCONCE SPOTLIGHT
+  // GROUP 2: LEFT BRICK WALL GOOSENECK SCONCE SPOTLIGHT
   // =========================================================================
   const sconceSpot = new THREE.SpotLight(
     '#ff9a36',
@@ -87,7 +93,7 @@ export function createLightingDirector(
   scene.add(sconceSpot.target);
 
   // =========================================================================
-  // GROUP 3 (t >= 3.30s): STOREFRONT LANTERNS, TREE FAIRY GLOW & WORKSHOP RIG
+  // GROUP 3: STOREFRONT LANTERNS, TREE FAIRY GLOW & WORKSHOP RIG
   // =========================================================================
   const lanternLeft = new THREE.PointLight('#ffa93a', 0, 6.8, 1.45);
   lanternLeft.position.set(-2.65, 0.32, 1.12);
@@ -130,7 +136,6 @@ export function createLightingDirector(
     tabletopCardLight,
   ];
 
-  // Interactive overrides (used in Free Explore mode)
   let sconceOverride: boolean | null = null;
   let leftDormerOverride: boolean | null = null;
   let rightDormerOverride: boolean | null = null;
@@ -143,7 +148,8 @@ export function createLightingDirector(
     dormerLight,
     sconceSpot,
     sconceBulbMat,
-    lanternBulbMat,
+    lanternLeftBulbMat,
+    lanternRightBulbMat,
     lanternLights,
     workshopWarmLights,
     treeFairyLight,
@@ -155,7 +161,29 @@ export function createLightingDirector(
       if (opts.treeMode !== undefined) treeMode = opts.treeMode;
       if (opts.finaleShimmer !== undefined) finaleShimmer = opts.finaleShimmer;
     },
-    updateLights(t: number, animTime: number) {
+    updateLights(t: number, animTime: number, awaitingSpark = false) {
+      if (awaitingSpark) {
+        // First 5 seconds: hushed midnight blue night with ONE softly breathing brass lamp cue
+        const breathe = 0.78 + 0.22 * Math.sin(animTime * 2.1);
+        dormerLeftBackingMat.emissiveIntensity = 0;
+        dormerRightBackingMat.emissiveIntensity = 0;
+        dormerLight.intensity = 0;
+
+        sconceSpot.intensity = 9.5 * breathe;
+        sconceBulbMat.emissiveIntensity = 2.4 * breathe;
+
+        lanternLeftBulbMat.emissiveIntensity = 2.6 * breathe;
+        lanternRightBulbMat.emissiveIntensity = 0;
+        lanternLeft.intensity = 3.8 * breathe;
+        lanternRight.intensity = 0;
+
+        for (const l of workshopWarmLights) l.intensity = 0;
+        treeFairyLight.intensity = 0;
+        interiorBackMat.emissiveIntensity = 0;
+
+        return { dormersLit: false, sconceLit: true, workshopLit: false };
+      }
+
       const autoDormers = t >= 0.95;
       const autoSconce = t >= 2.05;
       const workshopLit = t >= 3.30;
@@ -168,7 +196,6 @@ export function createLightingDirector(
         0.96 + 0.04 * Math.sin(animTime * 5.2) + 0.025 * Math.cos(animTime * 11.4);
       const shimmerBoost = 1 + finaleShimmer * (0.18 + 0.14 * Math.sin(animTime * 9.0));
 
-      // Group 1: Dormer windows
       const dFactor = autoDormers ? Math.min(1, (t - 0.95) / 0.1) : 0;
       const lTarget = leftDormerOverride !== null ? (leftDormerOverride ? 1 : 0) : dFactor;
       const rTarget = rightDormerOverride !== null ? (rightDormerOverride ? 1 : 0) : dFactor;
@@ -176,7 +203,6 @@ export function createLightingDirector(
       dormerRightBackingMat.emissiveIntensity = rTarget * 2.15 * flicker;
       dormerLight.intensity = Math.max(lTarget, rTarget) * 1.35 * flicker;
 
-      // Group 2: Gooseneck wall sconce
       const sFactor =
         sconceOverride !== null
           ? sconceOverride
@@ -188,9 +214,9 @@ export function createLightingDirector(
       sconceSpot.intensity = sFactor * 11.8 * flicker;
       sconceBulbMat.emissiveIntensity = sFactor * 2.8;
 
-      // Group 3: Storefront lanterns & golden workshop interior
       const wFactor = workshopLit ? Math.min(1, (t - 3.30) / 0.12) : 0;
-      lanternBulbMat.emissiveIntensity = wFactor * 2.6 * shimmerBoost;
+      lanternLeftBulbMat.emissiveIntensity = wFactor * 2.6 * shimmerBoost;
+      lanternRightBulbMat.emissiveIntensity = wFactor * 2.6 * shimmerBoost;
       for (const l of lanternLights) {
         l.intensity = wFactor * 3.6 * flicker * shimmerBoost;
       }

@@ -1,4 +1,12 @@
+import '@fontsource/cormorant-garamond/400.css';
+import '@fontsource/cormorant-garamond/400-italic.css';
+import '@fontsource/cormorant-garamond/500.css';
+import '@fontsource/cormorant-garamond/600.css';
+import '@fontsource/cormorant-garamond/600-italic.css';
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
 import './style.css';
+
 import * as THREE from 'three';
 import { RenderPipeline, WebGPURenderer } from 'three/webgpu';
 import { pass, uniform } from 'three/tsl';
@@ -11,6 +19,7 @@ import {
 import {
   COMMERCIAL_DURATION,
   evaluateCommercialShot,
+  MOMENTS,
   PRESET_VIEWS,
   type CameraPresetId,
 } from './camera/commercialDirector';
@@ -21,14 +30,13 @@ import {
   loadCardConfigFromUrl,
 } from './state/cardCustomization';
 import { paintGreetingCardCanvas } from './textures/workshopArt';
-import { initWorkshopUI } from './ui/workshopUI';
+import { initEditorialUI } from './ui/editorialUI';
 import type { TreeLightMode } from './scene/lightingDirector';
 
 type ActiveRenderer = WebGPURenderer | THREE.WebGLRenderer;
 
 interface RendererBundle {
   renderer: ActiveRenderer;
-  label: string;
   pipeline: RenderPipeline | null;
   focusDistUniform: { value: number } | null;
   focalLenUniform: { value: number } | null;
@@ -46,10 +54,6 @@ async function createRendererBundle(
       powerPreference: 'high-performance',
     });
     await webgpuRenderer.init();
-
-    const backend = webgpuRenderer.backend as { isWebGPUBackend?: boolean } | undefined;
-    const isWebGPU = Boolean(backend?.isWebGPUBackend);
-    const label = isWebGPU ? 'WebGPU' : 'WebGL';
 
     webgpuRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     webgpuRenderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -69,8 +73,8 @@ async function createRendererBundle(
       const sceneViewZ = scenePass.getViewZNode();
 
       const focusDistNode = uniform(8.2);
-      const focalLenNode = uniform(4.4);
-      const bokehScaleNode = uniform(1.6);
+      const focalLenNode = uniform(4.6);
+      const bokehScaleNode = uniform(1.4);
 
       focusDistUniform = focusDistNode;
       focalLenUniform = focalLenNode;
@@ -93,7 +97,6 @@ async function createRendererBundle(
 
     return {
       renderer: webgpuRenderer,
-      label,
       pipeline,
       focusDistUniform,
       focalLenUniform,
@@ -116,7 +119,6 @@ async function createRendererBundle(
 
   return {
     renderer: webglRenderer,
-    label: 'WebGL',
     pipeline: null,
     focusDistUniform: null,
     focalLenUniform: null,
@@ -127,28 +129,7 @@ async function createRendererBundle(
 async function main() {
   const mount = document.getElementById('canvas-mount');
   const loadingVeil = document.getElementById('loading-veil');
-  const titleEl = document.getElementById('holiday-title');
-  const hintEl = document.getElementById('explore-hint');
-  const pillEl = document.getElementById('renderer-pill');
-  const replayBtn = document.getElementById('btn-replay') as HTMLButtonElement | null;
-  const snowBtn = document.getElementById('btn-snow') as HTMLButtonElement | null;
-  const snapBtn = document.getElementById('btn-snap') as HTMLButtonElement | null;
-  const soundBtn = document.getElementById('btn-sound') as HTMLButtonElement | null;
-  const presetBtns = Array.from(
-    document.querySelectorAll<HTMLButtonElement>('.preset-btn'),
-  );
-
-  if (
-    !mount ||
-    !loadingVeil ||
-    !titleEl ||
-    !hintEl ||
-    !pillEl ||
-    !replayBtn ||
-    !snowBtn ||
-    !snapBtn ||
-    !soundBtn
-  ) {
+  if (!mount || !loadingVeil) {
     throw new Error('Required DOM elements not found.');
   }
 
@@ -166,24 +147,22 @@ async function main() {
   const workshop = await buildWorkshopPopUp(scene, initialCardConfig);
   const bundle = await createRendererBundle(mount, scene, camera);
   const { renderer } = bundle;
-  pillEl.textContent = bundle.label;
   mount.appendChild(renderer.domElement);
 
   const foley = new FoleyAudio();
 
-  // Playback & interaction state
-  let mode: 'commercial' | 'explore' = 'commercial';
+  // Mode: 'awaitingSpark' (first 5s single glowing lamp) | 'commercial' | 'explore'
+  let mode: 'awaitingSpark' | 'commercial' | 'explore' = 'awaitingSpark';
   let activePreset: CameraPresetId = 'wide';
   let commercialElapsed = 0;
   let animElapsed = 0;
-  let snap12fps = true;
-  let blizzardMode = false;
   let lastSteppedAnim = -1;
 
   // Interactive prop state
   let exploreEnvelopeOpen = false;
   let envelopeOpenProgress = 0;
   let cardSlideProgress = 0;
+  let proofRaiseProgress = 0;
 
   let treeLightMode: TreeLightMode = 1;
   let leftDormerOpen = false;
@@ -201,14 +180,12 @@ async function main() {
   let postboxBounceTimer = 0;
   let snowmanBounceTimer = 0;
   let moonRingTimer = 0;
-  let sleighFlightTimer = -1; // >= 0 while Santa sleigh glides across night sky
+  let sleighFlightTimer = -1;
   let postboxMailTimer = -1;
   let finaleShimmerTimer = 0;
-
-  // Custom Card Print-Run choreography state (-1 when inactive, 0..4.5 when printing!)
   let printRunTimer = -1;
 
-  // Orbit & Zoom state in Free Explore mode
+  // Orbit & zoom state
   let orbitAzimuth = 0;
   let orbitElevation = 0;
   let targetOrbitAzimuth = 0;
@@ -219,82 +196,21 @@ async function main() {
   let dragStart = { x: 0, y: 0 };
   let dragLast = { x: 0, y: 0 };
 
-  // Track lighting beats for commercial foley
   let prevDormersLit = false;
   let prevSconceLit = false;
   let prevWorkshopLit = false;
   let prevEnvOpened = false;
 
-  // Smoothed camera pose
-  const currentCamPos = new THREE.Vector3(0, -0.35, 8.2);
-  const currentLookAt = new THREE.Vector3(0, -0.45, -0.6);
-  const currentFocusDist = { val: 8.2 };
-  const currentFocalLen = { val: 4.4 };
-  const currentBokeh = { val: 1.6 };
+  const currentCamPos = new THREE.Vector3(0, -0.48, 8.2);
+  const currentLookAt = new THREE.Vector3(0, -0.22, -0.65);
+  const currentFocusDist = { val: 8.6 };
+  const currentFocalLen = { val: 4.8 };
+  const currentBokeh = { val: 1.4 };
 
   let targetPtrX = 0;
   let targetPtrY = 0;
   let smoothPtrX = 0;
   let smoothPtrY = 0;
-
-  const syncPresetUI = (preset: CameraPresetId | null) => {
-    for (const btn of presetBtns) {
-      btn.classList.toggle('is-active', btn.dataset.preset === preset);
-    }
-  };
-
-  const enterExplorePreset = (preset: CameraPresetId, resetOrbit = true) => {
-    mode = 'explore';
-    activePreset = preset;
-    syncPresetUI(preset);
-    if (resetOrbit) {
-      targetOrbitAzimuth = 0;
-      targetOrbitElevation = 0;
-      targetZoomMultiplier = 1.0;
-    }
-    if (preset === 'openCard') {
-      if (!exploreEnvelopeOpen) {
-        foley.playPaperRustle(0.28);
-      }
-      exploreEnvelopeOpen = true;
-    }
-    hintEl.classList.add('is-visible');
-  };
-
-  const ui = initWorkshopUI(initialCardConfig, {
-    onConfigChange(nextConfig) {
-      workshop.updateGreetingCardTexture(nextConfig);
-    },
-    onPrintOnPress(nextConfig) {
-      workshop.updateGreetingCardTexture(nextConfig);
-      foley.unlock();
-      foley.playLetterpressCycle();
-      exploreEnvelopeOpen = false;
-      envelopeOpenProgress = 0;
-      cardSlideProgress = 0;
-      pressTurboTimer = 2.4;
-      printRunTimer = 0;
-      enterExplorePreset('pressBear', true);
-      const justCompletedAll = ui.discoverSecret('press');
-      if (justCompletedAll) triggerGrandFinale();
-      ui.showToast('🖨 Printing your custom holiday card on the letterpress...');
-    },
-    onShareLink(nextConfig) {
-      const shareUrl = buildShareableCardUrl(nextConfig);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(shareUrl).then(
-          () => ui.showToast('🔗 Shareable Christmas card link copied!'),
-          () => ui.showToast('🔗 Link ready in browser address bar!'),
-        );
-      }
-      window.history.replaceState(null, '', shareUrl);
-    },
-    onSavePng(nextConfig) {
-      exportCardAsPng(paintGreetingCardCanvas, nextConfig);
-      foley.playPaperRustle(0.2);
-      ui.showToast('📸 Saved winterlight-christmas-card.png!');
-    },
-  });
 
   const triggerGrandFinale = () => {
     ui.setCollectorUnlocked();
@@ -305,15 +221,48 @@ async function main() {
     workshop.spawnBurst(new THREE.Vector3(1.72, -1.8, 2.65), 'star', 14);
   };
 
-  const handleDiscoverSecret = (secretId?: string) => {
-    if (!secretId) return;
-    const completedAll = ui.discoverSecret(secretId);
+  const focusMoment = (index: number, showMomentCaption = true) => {
+    const m = MOMENTS[index];
+    if (!m) return;
+    mode = 'explore';
+    activePreset = m.id;
+    targetOrbitAzimuth = 0;
+    targetOrbitElevation = 0;
+    targetZoomMultiplier = 1.0;
+    ui.setActiveMoment(index);
+
+    if (m.id === 'leftDormer') leftDormerOpen = true;
+    if (m.id === 'rightDormer') rightDormerOpen = true;
+    if (m.id === 'openCard') exploreEnvelopeOpen = true;
+
+    ui.setProofOpen(m.id === 'bunnyDesk');
+    ui.setCardCtaVisible(m.id === 'openCard');
+
+    const completedAll = ui.discoverMoment(index);
     if (completedAll) {
       triggerGrandFinale();
+    } else if (showMomentCaption && m.id !== 'bunnyDesk') {
+      const count = ui.getDiscoveredCount();
+      ui.showCaption(`${m.roman} · ${m.caption} (${count} of 12 lights lit)`);
     }
   };
 
-  const startCommercial = () => {
+  const returnToWide = (quiet = false) => {
+    mode = 'explore';
+    activePreset = 'wide';
+    targetOrbitAzimuth = 0;
+    targetOrbitElevation = 0;
+    targetZoomMultiplier = 1.0;
+    ui.setActiveMoment(null);
+    ui.setProofOpen(false);
+    ui.setCardCtaVisible(false);
+    if (!quiet) {
+      const count = ui.getDiscoveredCount();
+      ui.showCaption(`Winterlight Printing Co. · ${count} of 12 lights lit.`);
+    }
+  };
+
+  const startCommercialFilm = () => {
     mode = 'commercial';
     commercialElapsed = 0;
     prevDormersLit = false;
@@ -331,12 +280,72 @@ async function main() {
     });
     printRunTimer = -1;
     workshop.deliveryEnvelope.visible = false;
-    syncPresetUI(null);
-    titleEl.classList.remove('is-visible');
-    hintEl.classList.remove('is-visible');
+    ui.setActiveMoment(null);
+    ui.setProofOpen(false);
+    ui.setCardCtaVisible(false);
+    ui.showCaption('Act I — A winter night on King’s Road.', 3000);
   };
 
-  // Hover + Drag + Click Raycaster setup
+  const ui = initEditorialUI(initialCardConfig, {
+    onSelectMoment(index) {
+      foley.unlock();
+      focusMoment(index, true);
+    },
+    onReturnWide() {
+      returnToWide();
+    },
+    onSkipToFinale() {
+      foley.unlock();
+      for (let i = 0; i < MOMENTS.length; i++) {
+        ui.discoverMoment(i);
+      }
+      triggerGrandFinale();
+      focusMoment(11, false);
+      ui.showCaption('All twelve lights lit — Season’s Greetings from London.', 5000);
+    },
+    onReplayFilm() {
+      foley.unlock();
+      startCommercialFilm();
+    },
+    onToggleSound() {
+      return foley.setEnabled(!foley.isEnabled());
+    },
+    onConfigChange(nextConfig) {
+      workshop.updateGreetingCardTexture(nextConfig);
+    },
+    onPrintFromProof(nextConfig) {
+      workshop.updateGreetingCardTexture(nextConfig);
+      foley.unlock();
+      foley.playLetterpressCycle();
+      exploreEnvelopeOpen = false;
+      envelopeOpenProgress = 0;
+      cardSlideProgress = 0;
+      pressTurboTimer = 2.4;
+      printRunTimer = 0;
+      focusMoment(6, false); // glide to Press Bear first
+      ui.showCaption('Fresh impressions leave the platen and cross the snowy yard.');
+    },
+    onShareLink(nextConfig) {
+      const shareUrl = buildShareableCardUrl(nextConfig);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl).then(
+          () => ui.showCaption('Dispatch link copied to your clipboard.'),
+          () => ui.showCaption('Dispatch link updated in the address bar.'),
+        );
+      }
+      window.history.replaceState(null, '', shareUrl);
+    },
+    onSavePng(nextConfig) {
+      exportCardAsPng(paintGreetingCardCanvas, nextConfig);
+      foley.playPaperRustle();
+      ui.showCaption('Postcard saved as winterlight-christmas-card.png.');
+    },
+  });
+
+  // First 5 seconds: one single quiet caption + glowing brass lamp cue
+  ui.showCaption('Touch the glowing brass lamp to wake the printing house.', 5500);
+
+  // Hotspot Raycaster
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
   const hotspotObjects = workshop.hotspots.map((h) => h.object);
@@ -354,32 +363,62 @@ async function main() {
   const triggerHotspot = (id: HotspotId, hitPoint: THREE.Vector3) => {
     foley.unlock();
 
-    if (id === 'snowEnvelope') {
-      foley.playPaperRustle(0.28);
-      if (mode === 'commercial') {
-        enterExplorePreset('openCard');
-      } else {
-        exploreEnvelopeOpen = !exploreEnvelopeOpen;
-        enterExplorePreset(exploreEnvelopeOpen ? 'openCard' : 'wide');
+    // First click anywhere wakes the shop from 'awaitingSpark'
+    if (mode === 'awaitingSpark') {
+      mode = 'explore';
+      foley.playSwitchClick(1.1);
+    }
+
+    const momentIdx = MOMENTS.findIndex((m) => m.hotspotId === id);
+
+    if (id === 'sideLamp') {
+      if (activePreset !== 'sideLamp' && !ui.getDiscoveredFlags()[0]) {
+        sconceOverride = true;
+        workshop.lighting.setInteractiveOverrides({ sconceOn: true });
+        foley.playSwitchClick(1.1);
+        focusMoment(0, true);
+        return;
       }
-      handleDiscoverSecret('card');
+      const currentOn = sconceOverride !== null ? sconceOverride : true;
+      sconceOverride = !currentOn;
+      workshop.lighting.setInteractiveOverrides({ sconceOn: sconceOverride });
+      foley.playSwitchClick(1.15);
+      focusMoment(0, true);
       return;
     }
 
-    if (id === 'christmasTree') {
-      treeLightMode = ((treeLightMode + 1) % 4) as TreeLightMode;
-      workshop.lighting.setInteractiveOverrides({ treeMode: treeLightMode });
-      foley.playSwitchClick(1.1);
-      workshop.spawnBurst(hitPoint, 'star', 12);
-      const modeNames = ['Moonlight Off', 'Warm Candlelight', '12fps Twinkle Chase', 'Berry & Gold'];
-      ui.showToast(`🎄 Tree Lights: ${modeNames[treeLightMode]}`);
-      handleDiscoverSecret('tree');
+    if (id === 'postbox') {
+      postboxBounceTimer = 0.9;
+      postboxMailTimer = 0;
+      sleighFlightTimer = 0;
+      foley.playPaperRustle();
+      workshop.spawnBurst(hitPoint, 'star', 14);
+      focusMoment(1, true);
+      return;
+    }
+
+    if (id === 'santaPoster') {
+      posterEdition = ((posterEdition + 1) % 3) as 0 | 1 | 2;
+      posterFlipTimer = 0.45;
+      workshop.updatePosterEdition(posterEdition);
+      foley.playPaperRustle();
+      workshop.spawnBurst(hitPoint, 'star', 8);
+      focusMoment(2, true);
+      return;
+    }
+
+    if (id === 'leftDormer') {
+      leftDormerOpen = !leftDormerOpen;
+      workshop.lighting.setInteractiveOverrides({ leftDormerOn: true });
+      foley.playSwitchClick(0.95);
+      workshop.spawnBurst(hitPoint, 'star', 8);
+      focusMoment(3, true);
       return;
     }
 
     if (id === 'bunnyDesk') {
       bunnyBurstTimer = 1.4;
-      foley.playPaperRustle(0.24);
+      foley.playPaperRustle();
       if (spawnedParcelCount < workshop.miniParcels.length) {
         workshop.miniParcels[spawnedParcelCount].visible = true;
         spawnedParcelCount++;
@@ -389,14 +428,15 @@ async function main() {
         workshop.miniParcels[0].visible = true;
       }
       workshop.spawnBurst(hitPoint, 'star', 10);
-      handleDiscoverSecret('bunny');
+      focusMoment(4, true);
       return;
     }
 
     if (id === 'bunnyLadder') {
       ladderBurstTimer = 1.3;
-      foley.playPaperRustle(0.22);
+      foley.playPaperRustle();
       workshop.spawnBurst(hitPoint, 'star', 8);
+      focusMoment(5, true);
       return;
     }
 
@@ -404,35 +444,23 @@ async function main() {
       pressTurboTimer = 2.0;
       foley.playLetterpressCycle();
       workshop.spawnBurst(hitPoint, 'star', 14);
-      handleDiscoverSecret('press');
-      ui.showToast('🐻 Letterpress roaring! Open "Write Card" to print your own!');
+      focusMoment(6, true);
       return;
     }
 
-    if (id === 'santaPoster') {
-      posterEdition = ((posterEdition + 1) % 3) as 0 | 1 | 2;
-      posterFlipTimer = 0.45;
-      workshop.updatePosterEdition(posterEdition);
-      foley.playPaperRustle(0.22);
-      workshop.spawnBurst(hitPoint, 'star', 8);
-      handleDiscoverSecret('gazette');
+    if (id === 'christmasTree') {
+      treeLightMode = ((treeLightMode + 1) % 4) as TreeLightMode;
+      workshop.lighting.setInteractiveOverrides({ treeMode: treeLightMode });
+      foley.playSwitchClick(1.1);
+      workshop.spawnBurst(hitPoint, 'star', 12);
+      focusMoment(7, true);
       return;
     }
 
-    if (id === 'sideLamp') {
-      const currentOn = sconceOverride !== null ? sconceOverride : true;
-      sconceOverride = !currentOn;
-      workshop.lighting.setInteractiveOverrides({ sconceOn: sconceOverride });
-      foley.playSwitchClick(1.15);
-      return;
-    }
-
-    if (id === 'leftDormer') {
-      leftDormerOpen = !leftDormerOpen;
-      workshop.lighting.setInteractiveOverrides({ leftDormerOn: true });
-      foley.playSwitchClick(0.95);
-      workshop.spawnBurst(hitPoint, 'star', 8);
-      handleDiscoverSecret('attic');
+    if (id === 'rightCounter') {
+      foley.playPaperRustle();
+      workshop.spawnBurst(hitPoint, 'star', 10);
+      focusMoment(8, true);
       return;
     }
 
@@ -441,18 +469,7 @@ async function main() {
       workshop.lighting.setInteractiveOverrides({ rightDormerOn: true });
       foley.playSwitchClick(0.95);
       workshop.spawnBurst(hitPoint, 'star', 8);
-      handleDiscoverSecret('attic');
-      return;
-    }
-
-    if (id === 'postbox') {
-      postboxBounceTimer = 0.9;
-      postboxMailTimer = 0;
-      sleighFlightTimer = 0;
-      foley.playPaperRustle(0.25);
-      workshop.spawnBurst(hitPoint, 'star', 14);
-      handleDiscoverSecret('sleigh');
-      ui.showToast('📮 Airmail posted to Santa!');
+      focusMoment(9, true);
       return;
     }
 
@@ -460,6 +477,14 @@ async function main() {
       snowmanBounceTimer = 1.0;
       foley.playSnowShake();
       workshop.spawnBurst(hitPoint, 'snow', 18);
+      focusMoment(10, true);
+      return;
+    }
+
+    if (id === 'snowEnvelope') {
+      foley.playPaperRustle();
+      exploreEnvelopeOpen = activePreset === 'openCard' ? !exploreEnvelopeOpen : true;
+      focusMoment(11, true);
       return;
     }
 
@@ -468,17 +493,18 @@ async function main() {
       sleighFlightTimer = 0;
       foley.playWaxStamp();
       workshop.spawnBurst(hitPoint, 'star', 14);
-      handleDiscoverSecret('sleigh');
+      ui.showCaption('Santa’s sleigh glides above the winter rooftops.');
       return;
     }
 
     if (id === 'skyStar') {
       foley.playSwitchClick(1.3);
       workshop.spawnBurst(hitPoint, 'star', 12);
+      if (momentIdx >= 0) focusMoment(momentIdx, true);
     }
   };
 
-  // Pointer listeners on renderer canvas
+  // Pointer & Wheel Handlers
   renderer.domElement.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     isDragging = true;
@@ -497,19 +523,19 @@ async function main() {
       Math.min(1, ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1),
     );
 
-    if (isDragging && mode === 'explore') {
+    if (isDragging && mode !== 'commercial') {
+      if (mode === 'awaitingSpark') mode = 'explore';
       const dx = e.clientX - dragLast.x;
       const dy = e.clientY - dragLast.y;
       dragLast = { x: e.clientX, y: e.clientY };
       targetOrbitAzimuth = Math.max(-0.85, Math.min(0.85, targetOrbitAzimuth - dx * 0.0042));
       targetOrbitElevation = Math.max(-0.08, Math.min(0.48, targetOrbitElevation + dy * 0.0032));
-      ui.setTooltip(false);
+      ui.setPaperTag(false);
       renderer.domElement.style.cursor = 'grabbing';
       return;
     }
 
-    // Hover raycast for interactive paper tag tooltip
-    if (e.target === renderer.domElement) {
+    if (e.target === renderer.domElement && !ui.isAnyPanelOpen()) {
       pointerNdc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
       pointerNdc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
@@ -517,13 +543,13 @@ async function main() {
       const entry = hits.length > 0 ? findHotspotForHit(hits[0].object) : null;
       if (entry) {
         renderer.domElement.style.cursor = 'pointer';
-        ui.setTooltip(true, entry.label, e.clientX, e.clientY);
+        ui.setPaperTag(true, entry.label, e.clientX, e.clientY);
       } else {
         renderer.domElement.style.cursor = mode === 'explore' ? 'grab' : 'default';
-        ui.setTooltip(false);
+        ui.setPaperTag(false);
       }
     } else {
-      ui.setTooltip(false);
+      ui.setPaperTag(false);
     }
   });
 
@@ -548,14 +574,11 @@ async function main() {
     }
   });
 
-  // Scroll wheel zoom in Free Explore mode
   renderer.domElement.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
-      if (mode !== 'explore') {
-        enterExplorePreset(activePreset, false);
-      }
+      if (mode === 'awaitingSpark') mode = 'explore';
       targetZoomMultiplier = Math.max(
         0.52,
         Math.min(1.42, targetZoomMultiplier + e.deltaY * 0.0009),
@@ -564,7 +587,55 @@ async function main() {
     { passive: false },
   );
 
-  // Two-finger pinch zoom & single-finger touch parallax
+  // Keyboard Navigation: ← → cycle moments, Space = next hint, M = mute, Esc closes panels / returns wide
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement as HTMLElement | null)?.tagName;
+    const typingInInput = tag === 'INPUT' || tag === 'TEXTAREA';
+
+    if (e.key === 'Escape') {
+      if (typingInInput) {
+        (document.activeElement as HTMLElement).blur();
+      }
+      if (ui.closeAnyPanel()) return;
+      if (activePreset !== 'wide') {
+        returnToWide();
+      }
+      return;
+    }
+
+    if (typingInInput) return;
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      foley.unlock();
+      const curIdx = MOMENTS.findIndex((m) => m.id === activePreset);
+      const nextIdx = curIdx < 0 ? 0 : (curIdx + 1) % MOMENTS.length;
+      focusMoment(nextIdx, true);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      foley.unlock();
+      const curIdx = MOMENTS.findIndex((m) => m.id === activePreset);
+      const prevIdx = curIdx <= 0 ? MOMENTS.length - 1 : curIdx - 1;
+      focusMoment(prevIdx, true);
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      foley.unlock();
+      const flags = ui.getDiscoveredFlags();
+      const nextUnfound = flags.findIndex((f) => !f);
+      if (nextUnfound >= 0) {
+        focusMoment(nextUnfound, false);
+        ui.showCaption(`${MOMENTS[nextUnfound].roman} · ${MOMENTS[nextUnfound].hint}`);
+      } else {
+        returnToWide(false);
+      }
+    } else if (e.key === 'm' || e.key === 'M') {
+      const nextSound = foley.setEnabled(!foley.isEnabled());
+      ui.setSoundActive(nextSound);
+      ui.showCaption(nextSound ? 'Music & foley sound unmuted.' : 'Sound muted.', 2200);
+    }
+  });
+
+  // Touch pinch & parallax
   let prevPinchDist: number | null = null;
   window.addEventListener(
     'touchmove',
@@ -575,10 +646,9 @@ async function main() {
           e.touches[0].clientY - e.touches[1].clientY,
         );
         if (prevPinchDist !== null) {
-          const delta = prevPinchDist - d;
           targetZoomMultiplier = Math.max(
             0.52,
-            Math.min(1.42, targetZoomMultiplier + delta * 0.003),
+            Math.min(1.42, targetZoomMultiplier + (prevPinchDist - d) * 0.003),
           );
         }
         prevPinchDist = d;
@@ -604,7 +674,7 @@ async function main() {
   document.addEventListener('mouseleave', () => {
     targetPtrX = 0;
     targetPtrY = 0;
-    ui.setTooltip(false);
+    ui.setPaperTag(false);
   });
 
   const handleResize = () => {
@@ -616,67 +686,33 @@ async function main() {
   };
   window.addEventListener('resize', handleResize);
 
-  // Control Bar Buttons
-  replayBtn.addEventListener('click', () => {
-    foley.unlock();
-    startCommercial();
-  });
-
-  for (const btn of presetBtns) {
-    btn.addEventListener('click', () => {
-      foley.unlock();
-      const preset = btn.dataset.preset as CameraPresetId | undefined;
-      if (preset) {
-        enterExplorePreset(preset, true);
-      }
-    });
-  }
-
-  snowBtn.addEventListener('click', () => {
-    blizzardMode = !blizzardMode;
-    snowBtn.textContent = blizzardMode ? '❄ Snow: Blizzard' : '❄ Snow: Cozy';
-    snowBtn.classList.toggle('is-active', blizzardMode);
-    snowBtn.setAttribute('aria-pressed', String(blizzardMode));
-    foley.playSnowShake();
-  });
-
-  snapBtn.addEventListener('click', () => {
-    snap12fps = !snap12fps;
-    snapBtn.textContent = snap12fps ? '12fps: On' : '12fps: Off';
-    snapBtn.classList.toggle('is-active', snap12fps);
-    snapBtn.setAttribute('aria-pressed', String(snap12fps));
-    lastSteppedAnim = -1;
-  });
-
-  soundBtn.addEventListener('click', () => {
-    const next = !foley.isEnabled();
-    foley.setEnabled(next);
-    soundBtn.textContent = next ? 'Sound: On' : 'Sound: Off';
-    soundBtn.classList.toggle('is-active', next);
-    soundBtn.setAttribute('aria-pressed', String(next));
-    if (next) foley.playSwitchClick(0.9);
-  });
-
   // 12fps Stop-Motion Secondary Animation Update
-  const updateStopMotion = (t: number, envOpen: number, cardSlide: number, workshopLit: boolean) => {
-    // 1. Spectacles bunny desk ribbon flutter + click burst wiggle
+  const updateStopMotion = (
+    t: number,
+    envOpen: number,
+    cardSlide: number,
+    proofRaise: number,
+    workshopLit: boolean,
+  ) => {
     const bunnyAmp = bunnyBurstTimer > 0 ? 3.2 : 1.0;
     workshop.deskHandsGroup.position.y = -1.58 + Math.sin(t * 4.2 * bunnyAmp) * 0.012 * bunnyAmp;
     workshop.deskHandsGroup.rotation.z = Math.sin(t * 3.1 * bunnyAmp) * 0.055 * bunnyAmp;
     workshop.bunnyDeskGroup.rotation.z = bunnyBurstTimer > 0 ? Math.sin(t * 12) * 0.035 : 0;
 
-    // 2. Ladder bunny hinged split-pin arm hoist
+    // Diegetic Bunny Proof Card rises cleanly toward camera in Moment V
+    workshop.bunnyProofCard.position.y = -1.56 + proofRaise * 0.34;
+    workshop.bunnyProofCard.position.z = -0.14 + proofRaise * 0.14;
+    workshop.bunnyProofCard.rotation.x = -Math.PI * 0.42 + proofRaise * (Math.PI * 0.36);
+
     const ladderAmp = ladderBurstTimer > 0 ? 2.4 : 1.0;
     workshop.ladderArmPivot.rotation.z = 0.05 + Math.sin(t * 2.3 * ladderAmp) * 0.14 * ladderAmp;
     workshop.bunnyLadderGroup.position.y =
       -2.31 + (ladderBurstTimer > 0 ? Math.abs(Math.sin(t * 8)) * 0.06 : 0);
 
-    // 3. Printing press spoked flywheel (turbo speed on bear click or print run!)
     const wheelSpeed = pressTurboTimer > 0 ? 5.8 : 1.9;
     workshop.pressFlywheel.rotation.z = -t * wheelSpeed;
     workshop.bearPressGroup.rotation.z = pressTurboTimer > 0 ? Math.sin(t * 14) * 0.025 : 0;
 
-    // 4. Flying paper envelopes swirling around workshop tree
     const tmpPos = new THREE.Vector3();
     for (const item of workshop.flyingEnvelopes) {
       const u = ((t * 0.16 + item.phaseOffset) % 1 + 1) % 1;
@@ -691,7 +727,6 @@ async function main() {
       item.mesh.scale.setScalar(Math.max(0.01, pop));
     }
 
-    // 5. Exterior pine trees & courtyard bounce reactions
     workshop.leftOuterTree.rotation.z = Math.sin(t * 1.1) * 0.018;
     workshop.rightOuterTree.rotation.z = Math.sin(t * 1.1 + 1.4) * 0.018;
 
@@ -705,7 +740,6 @@ async function main() {
     workshop.snowmanGroup.rotation.z =
       snowmanBounceTimer > 0 ? Math.sin(t * 15) * 0.07 : Math.sin(t * 1.0) * 0.012;
 
-    // 6. Sky Moon gentle mobile sway + stars twinkle
     workshop.skyMoon.rotation.z =
       Math.sin(t * 0.9) * 0.045 + (moonRingTimer > 0 ? Math.sin(t * 14) * 0.16 : 0);
     for (const s of workshop.skyStars) {
@@ -714,13 +748,11 @@ async function main() {
       s.mesh.rotation.z = Math.sin(t * 1.3 + s.phase) * 0.14;
     }
 
-    // 7. Attic owl & cat dormer peek-a-boo
     workshop.atticOwl.position.y = 0.88 + leftDormerFactor * 0.25;
     workshop.atticOwl.scale.setScalar(Math.max(0.01, leftDormerFactor));
     workshop.atticCat.position.y = 0.88 + rightDormerFactor * 0.24;
     workshop.atticCat.scale.setScalar(Math.max(0.01, rightDormerFactor));
 
-    // 8. Holiday Gazette poster flip animation
     if (posterFlipTimer > 0) {
       const p = 1 - posterFlipTimer / 0.45;
       workshop.santaPosterMesh.rotation.y = -Math.PI / 2 + Math.sin(p * Math.PI) * 0.65;
@@ -730,7 +762,19 @@ async function main() {
       workshop.santaPosterMesh.scale.setScalar(1);
     }
 
-    // 9. Christmas Tree 18 miniature fairy light bulbs
+    // Diegetic 12-Bulb Archway Cheer Garland (progress bar I–XII)
+    const flags = ui.getDiscoveredFlags();
+    for (let i = 0; i < workshop.cheerGarlandBulbs.length; i++) {
+      const bulb = workshop.cheerGarlandBulbs[i];
+      if (flags[i]) {
+        bulb.mat.emissive.set('#ffd36b');
+        bulb.mat.emissiveIntensity = 2.25 + 0.35 * Math.sin(t * 2.4 + bulb.phase);
+      } else {
+        bulb.mat.emissiveIntensity = 0;
+      }
+    }
+
+    // Christmas Tree 18 miniature fairy light bulbs
     const activeTreeMode = workshopLit ? treeLightMode : 0;
     workshop.treeStarHaloMat.emissiveIntensity = activeTreeMode === 0 ? 0 : 2.2;
     for (const b of workshop.treeFairyBulbs) {
@@ -741,8 +785,7 @@ async function main() {
         b.mat.emissiveIntensity = 1.65 + 0.35 * Math.sin(t * 2.5 + b.phase);
       } else if (activeTreeMode === 2) {
         b.mat.emissive.set('#ffe28a');
-        const chase = Math.sin(t * 7.5 - b.index * 0.9) > 0.15 ? 2.6 : 0.35;
-        b.mat.emissiveIntensity = chase;
+        b.mat.emissiveIntensity = Math.sin(t * 7.5 - b.index * 0.9) > 0.15 ? 2.6 : 0.35;
       } else {
         const isRed = (b.index + Math.floor(t * 2.4)) % 2 === 0;
         b.mat.emissive.set(isRed ? '#ff5c4d' : '#ffd56e');
@@ -750,7 +793,6 @@ async function main() {
       }
     }
 
-    // 10. Foreground snow-ground hinged envelope flap & sliding greeting card
     workshop.envelopeFlapHinge.rotation.x = -envOpen * 3.07;
     workshop.greetingCard.position.x = cardSlide * 0.14;
     workshop.greetingCard.position.y = cardSlide * 0.46;
@@ -758,25 +800,20 @@ async function main() {
     workshop.greetingCard.rotation.x = cardSlide * 0.10;
     workshop.greetingCard.rotation.z = -cardSlide * 0.12;
 
-    // 11. Falling snow across Z-depth (Cozy vs Blizzard speed)
-    const snowSpeedMul = blizzardMode ? 2.3 : 1.0;
     const topY = 5.4;
     const spanY = 8.0;
     for (const flake of workshop.snowParticles) {
-      const rawY = flake.startY - t * flake.fallSpeed * snowSpeedMul;
+      const rawY = flake.startY - t * flake.fallSpeed;
       const wrappedY = topY - (((topY - rawY) % spanY + spanY) % spanY);
       flake.mesh.position.y = wrappedY;
       flake.mesh.position.x =
-        flake.baseX +
-        Math.sin(t * flake.swayFreq * snowSpeedMul + flake.phase) *
-          flake.swayAmp *
-          (blizzardMode ? 1.8 : 1.0);
+        flake.baseX + Math.sin(t * flake.swayFreq + flake.phase) * flake.swayAmp;
       flake.mesh.rotation.z = t * flake.spinSpeed + flake.phase;
     }
   };
 
   loadingVeil.classList.add('is-hidden');
-  updateStopMotion(0, 0, 0, false);
+  updateStopMotion(0, 0, 0, 0, false);
 
   let prevNow = performance.now();
   let useDirectFallbackRender = bundle.pipeline === null;
@@ -787,7 +824,6 @@ async function main() {
     prevNow = now;
     animElapsed += dt;
 
-    // Decay transient interaction timers
     bunnyBurstTimer = Math.max(0, bunnyBurstTimer - dt);
     ladderBurstTimer = Math.max(0, ladderBurstTimer - dt);
     pressTurboTimer = Math.max(0, pressTurboTimer - dt);
@@ -808,7 +844,13 @@ async function main() {
       1 - Math.exp(-8.5 * dt),
     );
 
-    // Santa sleigh flyover animation (5.5s arc across starry sky)
+    const targetProofRaise = activePreset === 'bunnyDesk' && ui.isProofOpen() ? 1 : 0;
+    proofRaiseProgress = THREE.MathUtils.lerp(
+      proofRaiseProgress,
+      targetProofRaise,
+      1 - Math.exp(-7.5 * dt),
+    );
+
     if (sleighFlightTimer >= 0) {
       sleighFlightTimer += dt;
       const u = sleighFlightTimer / 5.5;
@@ -817,7 +859,7 @@ async function main() {
         workshop.santaSleigh.visible = false;
       } else {
         workshop.santaSleigh.visible = true;
-        const tStepped = snap12fps ? Math.floor(u * 66) / 66 : u;
+        const tStepped = Math.floor(u * 66) / 66;
         workshop.santaSleigh.position.set(
           THREE.MathUtils.lerp(-11.5, 11.5, tStepped),
           2.65 + Math.sin(tStepped * Math.PI) * 1.15 + Math.sin(tStepped * 22) * 0.08,
@@ -827,7 +869,6 @@ async function main() {
       }
     }
 
-    // Postbox airmail envelope soaring toward the moon
     if (postboxMailTimer >= 0) {
       postboxMailTimer += dt;
       const u = postboxMailTimer / 1.9;
@@ -846,7 +887,6 @@ async function main() {
       }
     }
 
-    // Custom Card Print-Run Choreography (4.5s: Bear cranks -> Envelope flies -> Lands -> Opens!)
     if (printRunTimer >= 0) {
       printRunTimer += dt;
       if (printRunTimer < 1.15) {
@@ -854,7 +894,7 @@ async function main() {
       } else if (printRunTimer < 2.9) {
         const u = (printRunTimer - 1.15) / 1.75;
         if (u > 0.35 && activePreset !== 'openCard') {
-          enterExplorePreset('openCard', true);
+          focusMoment(11, false);
         }
         workshop.deliveryEnvelope.visible = true;
         workshop.deliveryCurve.getPointAt(u, workshop.deliveryEnvelope.position);
@@ -870,6 +910,7 @@ async function main() {
           exploreEnvelopeOpen = true;
           foley.playWaxStamp();
           workshop.spawnBurst(new THREE.Vector3(1.72, -2.0, 2.65), 'star', 14);
+          ui.showCaption('Printed and sealed — delivered to the winter snowbank.');
         }
         if (printRunTimer > 4.4) {
           printRunTimer = -1;
@@ -879,7 +920,6 @@ async function main() {
 
     workshop.updateBursts(dt);
 
-    // Smooth 60fps pointer & orbit damping
     const damp = 1 - Math.exp(-6.2 * dt);
     smoothPtrX += (targetPtrX - smoothPtrX) * damp;
     smoothPtrY += (targetPtrY - smoothPtrY) * damp;
@@ -892,16 +932,17 @@ async function main() {
     if (mode === 'commercial') {
       commercialElapsed += dt;
       if (commercialElapsed >= COMMERCIAL_DURATION) {
-        enterExplorePreset('wide', true);
+        returnToWide(false);
         exploreEnvelopeOpen = true;
       }
     }
 
+    const awaitingSpark = mode === 'awaitingSpark';
     const tLighting = mode === 'commercial' ? commercialElapsed : 99.0;
     workshop.lighting.setInteractiveOverrides({
       finaleShimmer: Math.min(1, finaleShimmerTimer / 1.5),
     });
-    const lightState = workshop.lighting.updateLights(tLighting, animElapsed);
+    const lightState = workshop.lighting.updateLights(tLighting, animElapsed, awaitingSpark);
 
     if (mode === 'commercial') {
       if (lightState.dormersLit && !prevDormersLit) foley.playSwitchClick(0.95);
@@ -912,13 +953,12 @@ async function main() {
       prevWorkshopLit = lightState.workshopLit;
     }
 
-    // Camera choreography + Dynamic Macro Autofocus
     if (mode === 'commercial') {
       const shot = evaluateCommercialShot(commercialElapsed, aspect);
 
       if (shot.envelopeOpenAmount > 0.05 && !prevEnvOpened) {
         prevEnvOpened = true;
-        foley.playPaperRustle(0.32);
+        foley.playPaperRustle();
       }
 
       const ptrScale = shot.shotIndex === 0 || shot.shotIndex === 6 ? 0.32 : 0.12;
@@ -937,7 +977,6 @@ async function main() {
 
       envelopeOpenProgress = shot.envelopeOpenAmount;
       cardSlideProgress = shot.cardSlideAmount;
-      titleEl.classList.toggle('is-visible', shot.showTitle && !ui.isDrawerOpen());
     } else {
       const preset = PRESET_VIEWS[activePreset];
       const basePos = new THREE.Vector3(...preset.pos);
@@ -948,7 +987,6 @@ async function main() {
         basePos.z += pushBack;
       }
 
-      // Apply click-drag orbit & wheel/pinch zoom around targetLook
       _orbitOffset.copy(basePos).sub(targetLook).multiplyScalar(zoomMultiplier);
       if (Math.abs(orbitAzimuth) > 0.0005 || Math.abs(orbitElevation) > 0.0005) {
         const spherical = new THREE.Spherical().setFromVector3(_orbitOffset);
@@ -966,7 +1004,6 @@ async function main() {
       currentCamPos.lerp(targetPos, camLerp);
       currentLookAt.lerp(targetLook, camLerp);
 
-      // Dynamic Autofocus: keep the looked-at focal subject razor-sharp at any zoom/orbit!
       const liveFocusDist = currentCamPos.distanceTo(currentLookAt);
       currentFocusDist.val = THREE.MathUtils.lerp(currentFocusDist.val, liveFocusDist, camLerp);
       currentFocalLen.val = THREE.MathUtils.lerp(
@@ -991,8 +1028,6 @@ async function main() {
         targetCard,
         1 - Math.exp(-5.5 * dt),
       );
-
-      titleEl.classList.toggle('is-visible', preset.showTitle && !ui.isDrawerOpen());
     }
 
     if (
@@ -1005,10 +1040,16 @@ async function main() {
       bundle.bokehScaleUniform.value = currentBokeh.val;
     }
 
-    const tAnim = snap12fps ? Math.floor(animElapsed * 12) / 12 : animElapsed;
-    if (!snap12fps || tAnim !== lastSteppedAnim) {
+    const tAnim = Math.floor(animElapsed * 12) / 12;
+    if (tAnim !== lastSteppedAnim) {
       lastSteppedAnim = tAnim;
-      updateStopMotion(tAnim, envelopeOpenProgress, cardSlideProgress, lightState.workshopLit);
+      updateStopMotion(
+        tAnim,
+        envelopeOpenProgress,
+        cardSlideProgress,
+        proofRaiseProgress,
+        lightState.workshopLit,
+      );
     }
 
     if (!useDirectFallbackRender && bundle.pipeline) {
@@ -1030,5 +1071,5 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('Failed to start Winterlight Printing Co. diorama:', err);
+  console.error('Failed to start Winterlight Printing Co. programme:', err);
 });

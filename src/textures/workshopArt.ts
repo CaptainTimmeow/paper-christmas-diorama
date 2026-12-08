@@ -1558,6 +1558,126 @@ export function drawMiniParcelCanvas(variant: 0 | 1 | 2): HTMLCanvasElement {
 }
 
 /**
+ * 10. Archway Watercolor Cheer Garland (12-bulb diegetic progress bar).
+ */
+export function drawArchGarlandCanvas(): HTMLCanvasElement {
+  const w = 1024;
+  const h = 420;
+  const { canvas, ctx } = makeCanvas(w, h);
+
+  const cx = w / 2;
+  const rx = w * 0.46;
+  const ry = h * 0.72;
+  const cy = h * 0.86;
+  const rand = seededRand(20261209);
+
+  // Scalloped pine boughs following the arch arc
+  const steps = 48;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const a = Math.PI - t * Math.PI;
+    const x = cx + Math.cos(a) * rx;
+    const y = cy - Math.sin(a) * ry;
+
+    for (let j = 0; j < 4; j++) {
+      const ox = x + (rand() - 0.5) * 32;
+      const oy = y + (rand() - 0.5) * 26;
+      const angle = a + Math.PI * 0.5 + (rand() - 0.5) * 0.9;
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(angle);
+      ctx.fillStyle = j % 2 === 0 ? '#2b5837' : '#3a6d45';
+      ctx.strokeStyle = '#241711';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 22 + rand() * 8, 9 + rand() * 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (i % 4 === 2) {
+      // Cluster of crimson winter berries
+      ctx.fillStyle = '#9c2d25';
+      ctx.strokeStyle = '#3a2115';
+      ctx.lineWidth = 1.6;
+      for (const [dx, dy] of [[-5, -3], [5, -1], [0, 5]]) {
+        ctx.beginPath();
+        ctx.arc(x + dx, y + dy, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Crimson bow ties at left & right arch springings
+  for (const bx of [cx - rx, cx + rx]) {
+    ctx.fillStyle = '#8c2a23';
+    ctx.strokeStyle = '#3a2115';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(bx - 16, cy - 10, 18, 9, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(bx + 16, cy - 10, 18, 9, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  applyPaperMottling(ctx, w, h, 988, 0.04);
+  return canvas;
+}
+
+/**
+ * 11. Diegetic Bunny Proof Card held up by the Spectacles Rabbit during Moment V.
+ */
+export function paintBunnyProofCanvas(
+  canvas: HTMLCanvasElement,
+  config: CardConfig = DEFAULT_CARD_CONFIG,
+): void {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#f5efe2';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = '#3a2115';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(14, 14, w - 28, h - 28);
+  ctx.strokeStyle = 'rgba(58, 33, 21, 0.38)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(22, 22, w - 44, h - 44);
+
+  drawCardMotifIllustration(ctx, config.motif, w / 2, 76, 0.72);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#8c2a23';
+  ctx.font = '700 28px Georgia, serif';
+  const headline = config.recipient.trim()
+    ? `For ${config.recipient.trim()}`
+    : "THE SCRIBE'S PROOF";
+  ctx.fillText(headline, w / 2, 138, w - 80);
+
+  ctx.fillStyle = '#3a2115';
+  ctx.font = 'italic 22px Georgia, serif';
+  const lines = wrapCenteredLines(
+    ctx,
+    config.message || DEFAULT_CARD_CONFIG.message,
+    w - 92,
+    2,
+  );
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], w / 2, 196 + i * 30);
+  }
+
+  ctx.fillStyle = 'rgba(58, 33, 21, 0.7)';
+  ctx.font = '600 15px Georgia, serif';
+  ctx.fillText((config.sender || DEFAULT_CARD_CONFIG.sender).toUpperCase(), w / 2, 286, w - 90);
+
+  applyPaperMottling(ctx, w, h, 994, 0.045);
+}
+
+/**
  * 8. Deep Midnight Winter Sky Backdrop (#050b1b -> #101d3c) with soft stars.
  */
 export function drawNightSkyBackdropCanvas(): HTMLCanvasElement {

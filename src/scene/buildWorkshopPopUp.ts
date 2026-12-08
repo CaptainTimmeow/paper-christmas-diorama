@@ -6,6 +6,7 @@ import {
   prepareKissCutCanvas,
 } from '../geometry/cardstockBuilder';
 import {
+  drawArchGarlandCanvas,
   drawAtticSilhouetteCanvas,
   drawDeskHandsRibbonCanvas,
   drawEnvelopeBodyCanvas,
@@ -20,6 +21,7 @@ import {
   drawSkyPaperStarCanvas,
   drawSkySantaSleighCanvas,
   drawStorefrontFacadeCanvas,
+  paintBunnyProofCanvas,
   paintEnvelopeFlapCanvas,
   paintGreetingCardCanvas,
   paintSantaPosterCanvas,
@@ -33,6 +35,7 @@ export type HotspotId =
   | 'bunnyDesk'
   | 'bunnyLadder'
   | 'pressBear'
+  | 'rightCounter'
   | 'santaPoster'
   | 'sideLamp'
   | 'leftDormer'
@@ -102,6 +105,7 @@ export interface WorkshopSceneHandles {
   rightOuterTree: THREE.Object3D;
   christmasTree: THREE.Object3D;
   treeFairyBulbs: FairyBulb[];
+  cheerGarlandBulbs: FairyBulb[];
   treeStarHaloMat: THREE.MeshStandardMaterial;
   atticOwl: THREE.Object3D;
   atticCat: THREE.Object3D;
@@ -110,11 +114,15 @@ export interface WorkshopSceneHandles {
   posterTexture: THREE.CanvasTexture;
   cardCanvas: HTMLCanvasElement;
   cardTexture: THREE.CanvasTexture;
+  bunnyProofCard: THREE.Object3D;
+  proofCanvas: HTMLCanvasElement;
+  proofTexture: THREE.CanvasTexture;
   flapCanvas: HTMLCanvasElement;
   flapTexture: THREE.CanvasTexture;
   bunnyDeskGroup: THREE.Object3D;
   bunnyLadderGroup: THREE.Object3D;
   bearPressGroup: THREE.Object3D;
+  rightCounterGroup: THREE.Object3D;
   miniParcels: THREE.Object3D[];
   postboxGroup: THREE.Object3D;
   postboxMailMesh: THREE.Object3D;
@@ -300,8 +308,8 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'skyMoon',
     object: skyMoon,
-    label: 'Paper Moon · Click to summon Santa Sleigh',
-    secretId: 'sleigh',
+    label: 'Paper Moon · Summon Sleigh',
+    secretId: 'postbox',
   });
 
   // 5 hanging folk-art paper stars across the upper winter sky
@@ -334,7 +342,7 @@ export async function buildWorkshopPopUp(
     hotspots.push({
       id: 'skyStar',
       object: starMesh,
-      label: 'Hanging Paper Star · Click to chime & sparkle',
+      label: 'Paper Star · Kindles Spark',
     });
   }
 
@@ -514,14 +522,14 @@ export async function buildWorkshopPopUp(
     {
       id: 'leftDormer',
       object: leftDormerHit,
-      label: 'Attic Window · Click to peek at the Snowy Owl',
-      secretId: 'attic',
+      label: 'IV · The Attic Owl',
+      secretId: 'leftDormer',
     },
     {
       id: 'rightDormer',
       object: rightDormerHit,
-      label: 'Attic Window · Click to wake the Sleepy Cat',
-      secretId: 'attic',
+      label: 'X · The Dormer Cat',
+      secretId: 'rightDormer',
     },
   );
 
@@ -643,8 +651,8 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'santaPoster',
     object: santaPosterMesh,
-    label: 'Holiday Gazette · Click to flip to next edition',
-    secretId: 'gazette',
+    label: 'III · The Holiday Gazette',
+    secretId: 'santaPoster',
   });
 
   // 3D Black Gooseneck Sconce Lamp
@@ -693,15 +701,23 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'sideLamp',
     object: sconceHit,
-    label: 'Gooseneck Sconce · Click to switch light',
+    label: 'I · The Brass Sconce',
+    secretId: 'sideLamp',
   });
 
-  const lanternBulbMat = new THREE.MeshStandardMaterial({
+  const lanternLeftBulbMat = new THREE.MeshStandardMaterial({
     color: '#3a2b1f',
     emissive: new THREE.Color('#ffb94f'),
     emissiveIntensity: 0,
     roughness: 0.4,
   });
+  const lanternRightBulbMat = new THREE.MeshStandardMaterial({
+    color: '#3a2b1f',
+    emissive: new THREE.Color('#ffb94f'),
+    emissiveIntensity: 0,
+    roughness: 0.4,
+  });
+
   for (const lx of [-2.55, 2.55]) {
     const lantern = new THREE.Group();
     lantern.position.set(lx, 0.36, 0.66);
@@ -714,11 +730,66 @@ export async function buildWorkshopPopUp(
     cap.position.set(0, 0.03, 0.13);
     lantern.add(cap);
 
-    const glassBulb = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.12, 10), lanternBulbMat);
+    const glassBulb = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.045, 0.12, 10),
+      lx < 0 ? lanternLeftBulbMat : lanternRightBulbMat,
+    );
     glassBulb.position.set(0, -0.05, 0.13);
     lantern.add(glassBulb);
 
+    if (lx < 0) {
+      // Make front-left lantern also trigger Moment I (first glowing lamp cue!)
+      const frontLampHit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.76, 0.76, 0.56),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+      );
+      frontLampHit.position.set(0, -0.02, 0.14);
+      lantern.add(frontLampHit);
+      hotspots.push({
+        id: 'sideLamp',
+        object: frontLampHit,
+        label: 'I · The Brass Lamp',
+        secretId: 'sideLamp',
+      });
+    }
+
     workshopGroup.add(lantern);
+  }
+
+  // Diegetic 12-Bulb Cheer Garland draped along the brick arch trim (below signboard)
+  const archGarlandTex = new THREE.CanvasTexture(drawArchGarlandCanvas());
+  archGarlandTex.colorSpace = THREE.SRGBColorSpace;
+  archGarlandTex.anisotropy = 4;
+  const archGarland = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.95, 1.72),
+    new THREE.MeshStandardMaterial({
+      map: archGarlandTex,
+      transparent: true,
+      alphaTest: 0.25,
+      roughness: 0.94,
+      metalness: 0.0,
+    }),
+  );
+  archGarland.position.set(0, -0.18, 0.60);
+  workshopGroup.add(archGarland);
+
+  const cheerGarlandBulbs: FairyBulb[] = [];
+  const cheerBulbGeo = new THREE.SphereGeometry(0.042, 12, 12);
+  for (let i = 0; i < 12; i++) {
+    const t = (i + 0.5) / 12;
+    const angle = Math.PI - t * Math.PI;
+    const bx = Math.cos(angle) * 2.28;
+    const by = -0.62 + Math.sin(angle) * 0.94;
+    const mat = new THREE.MeshStandardMaterial({
+      color: '#3f2e1d',
+      emissive: new THREE.Color('#ffd36b'),
+      emissiveIntensity: 0,
+      roughness: 0.35,
+    });
+    const bulb = new THREE.Mesh(cheerBulbGeo, mat);
+    bulb.position.set(bx, by, 0.63);
+    workshopGroup.add(bulb);
+    cheerGarlandBulbs.push({ mesh: bulb, mat, phase: i * 0.4, index: i });
   }
 
   // =========================================================================
@@ -774,8 +845,8 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'christmasTree',
     object: christmasTree,
-    label: 'Christmas Tree · Click to cycle fairy lights',
-    secretId: 'tree',
+    label: 'VIII · The Workshop Fir',
+    secretId: 'christmasTree',
   });
 
   // Ladder Rabbit + Hinged Split-Pin Arm
@@ -815,7 +886,8 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'bunnyLadder',
     object: rabbitLadder,
-    label: 'Ladder Bunny · Click to hoist holiday parcel',
+    label: 'VI · The Mezzanine Ladder',
+    secretId: 'bunnyLadder',
   });
 
   // Spectacles Rabbit at Craft Desk + Fluttering Ribbon + Spawned Gift Pile
@@ -852,9 +924,44 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'bunnyDesk',
     object: rabbitDesk,
-    label: 'Artisan Bunny · Click to wrap another gift!',
-    secretId: 'bunny',
+    label: "V · The Scribe's Proof",
+    secretId: 'bunnyDesk',
   });
+
+  // Diegetic 3D Proof Card held up by the Spectacles Bunny during Moment V
+  const proofCanvas = document.createElement('canvas');
+  proofCanvas.width = 512;
+  proofCanvas.height = 340;
+  paintBunnyProofCanvas(proofCanvas, initialCardConfig);
+
+  const proofTexture = new THREE.CanvasTexture(proofCanvas);
+  proofTexture.colorSpace = THREE.SRGBColorSpace;
+  proofTexture.anisotropy = 4;
+  const proofGrain = grain.getTiledGrain(1.4, 1.0);
+
+  const bunnyProofCard = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 0.41, 0.014),
+    [
+      rawEdgeMat,
+      rawEdgeMat,
+      rawEdgeMat,
+      rawEdgeMat,
+      new THREE.MeshStandardMaterial({
+        map: proofTexture,
+        roughness: 0.94,
+        metalness: 0.0,
+        bumpMap: proofGrain.bumpMap,
+        bumpScale: 0.028,
+        roughnessMap: proofGrain.roughnessMap,
+      }),
+      rawEdgeMat,
+    ],
+  );
+  bunnyProofCard.position.set(-1.42, -1.56, -0.14);
+  bunnyProofCard.rotation.x = -Math.PI * 0.42;
+  bunnyProofCard.castShadow = true;
+  bunnyProofCard.receiveShadow = true;
+  workshopGroup.add(bunnyProofCard);
 
   // Pool of 6 mini wrapped gift parcels beside Bunny Desk (revealed 1 by 1 on click)
   const miniParcels: THREE.Object3D[] = [];
@@ -922,8 +1029,8 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'pressBear',
     object: bearPress,
-    label: 'Press Bear · Click to crank letterpress & print!',
-    secretId: 'press',
+    label: 'VII · The Cast-Iron Press',
+    secretId: 'pressBear',
   });
 
   // Right-side Gift-Wrapping Counter
@@ -942,6 +1049,13 @@ export async function buildWorkshopPopUp(
   });
   rightCounter.position.set(1.68, -2.31, -0.36);
   workshopGroup.add(rightCounter);
+
+  hotspots.push({
+    id: 'rightCounter',
+    object: rightCounter,
+    label: "IX · The Binder's Counter",
+    secretId: 'rightCounter',
+  });
 
   // Exterior Flanking Watercolor Pine Trees
   const outerTree0 = prepareKissCutCanvas(drawOuterPineTreeCanvas(0), {
@@ -996,8 +1110,8 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'postbox',
     object: postboxGroup,
-    label: 'Royal Mail & Robin · Click to post airmail to Santa!',
-    secretId: 'sleigh',
+    label: 'II · The Royal Mail Pillar',
+    secretId: 'postbox',
   });
 
   const snowmanKiss = prepareKissCutCanvas(snowmanImg, {
@@ -1021,7 +1135,8 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'snowman',
     object: snowmanGroup,
-    label: 'London Snowman · Click to shake snow flurry',
+    label: 'XI · The London Snowman',
+    secretId: 'snowman',
   });
 
   // =========================================================================
@@ -1204,8 +1319,8 @@ export async function buildWorkshopPopUp(
   hotspots.push({
     id: 'snowEnvelope',
     object: envelopeHitMesh,
-    label: 'Holiday Envelope · Click to open & read greeting card',
-    secretId: 'card',
+    label: 'XII · The Printed Greeting',
+    secretId: 'openCard',
   });
 
   // =========================================================================
@@ -1340,13 +1455,17 @@ export async function buildWorkshopPopUp(
     dormerLeftBackingMat,
     dormerRightBackingMat,
     sconceBulbMat,
-    lanternBulbMat,
+    lanternLeftBulbMat,
+    lanternRightBulbMat,
     interiorBackMat,
   );
 
   const updateGreetingCardTexture = (config: CardConfig) => {
     paintGreetingCardCanvas(cardCanvas, config);
     cardTexture.needsUpdate = true;
+
+    paintBunnyProofCanvas(proofCanvas, config);
+    proofTexture.needsUpdate = true;
 
     if (flapTexture) {
       paintEnvelopeFlapCanvas(flapSourceCanvas, config.sealColor);
@@ -1394,6 +1513,7 @@ export async function buildWorkshopPopUp(
     rightOuterTree,
     christmasTree,
     treeFairyBulbs,
+    cheerGarlandBulbs,
     treeStarHaloMat,
     atticOwl,
     atticCat,
@@ -1402,11 +1522,15 @@ export async function buildWorkshopPopUp(
     posterTexture,
     cardCanvas,
     cardTexture,
+    bunnyProofCard,
+    proofCanvas,
+    proofTexture,
     flapCanvas,
     flapTexture,
     bunnyDeskGroup: rabbitDesk,
     bunnyLadderGroup: rabbitLadder,
     bearPressGroup: bearPress,
+    rightCounterGroup: rightCounter,
     miniParcels,
     postboxGroup,
     postboxMailMesh,

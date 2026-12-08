@@ -6,110 +6,176 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Winterlight Printing Co. — Paper Pop-Up Christmas Workshop</title>
+    <title>Winterlight Printing Co. — A Holiday Pop-Up Programme</title>
   </head>
   <body>
     <main id="stage-container" aria-label="Interactive 3D Paper Pop-Up Christmas Workshop">
       <div id="canvas-mount"></div>
 
       <div id="loading-veil" aria-live="polite">
-        <div class="loading-card">
-          <p class="loading-eyebrow">Folding cardstock &amp; mixing watercolors</p>
-          <p class="loading-sub">Winterlight Printing Co.</p>
+        <div class="loading-folio">
+          <p class="loading-caption">Folding cardstock &amp; setting type</p>
+          <p class="loading-title">Winterlight Printing Co.</p>
         </div>
       </div>
 
-      <header id="holiday-title" aria-hidden="false">
-        <p class="title-eyebrow">A Christmas Pop-Up Tale</p>
-        <h1>Winterlight Printing Co.</h1>
-      </header>
+      <!-- Top-Left Wordmark -->
+      <button
+        id="wordmark-btn"
+        type="button"
+        class="chrome-link chrome-tl"
+        title="Return to the wide view (Esc)"
+      >
+        Winterlight Printing Co.
+      </button>
 
-      <!-- Top-right 7-Secret Stamp Passport -->
-      <div class="passport-anchor">
-        <button id="btn-secrets" type="button" class="passport-pill" title="View hidden holiday workshop secrets">
-          🎄 Secrets <span id="secrets-count">0 / 7</span>
+      <!-- Top-Right Quiet Sound + Index -->
+      <nav class="chrome-tr" aria-label="Programme navigation">
+        <button
+          id="sound-btn"
+          type="button"
+          class="speaker-btn"
+          aria-pressed="false"
+          aria-label="Toggle music and foley sound (M)"
+          title="Sound (M)"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.25"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2.5 6.2H5.4L9.2 3.1V12.9L5.4 9.8H2.5V6.2Z" />
+            <path class="speaker-wave" d="M11.6 5.5C12.5 6.4 12.5 9.6 11.6 10.5" />
+            <path class="speaker-mute" d="M11.3 5.8L14.2 10.2M14.2 5.8L11.3 10.2" />
+          </svg>
         </button>
-        <section id="secrets-panel" class="secrets-panel" aria-label="Workshop Secrets Checklist">
-          <p class="secrets-head">Workshop Stamp Passport</p>
-          <p class="secrets-sub">Click props around the diorama to unlock the Master Printer Seal.</p>
-          <ul id="secrets-list" class="secrets-list"></ul>
-        </section>
+        <span class="chrome-rule" aria-hidden="true"></span>
+        <button id="index-btn" type="button" class="chrome-link" aria-expanded="false">
+          Index
+        </button>
+      </nav>
+
+      <!-- Bottom-Left Colophon Link -->
+      <button
+        id="colophon-btn"
+        type="button"
+        class="chrome-link chrome-bl"
+        aria-expanded="false"
+      >
+        Colophon
+      </button>
+
+      <!-- Single-Line Contextual Bottom-Center Caption -->
+      <p id="scene-caption" class="scene-caption" role="status" aria-live="polite"></p>
+
+      <!-- Hand-Tied Paper Tag Hover Label -->
+      <div id="paper-tag" class="paper-tag" aria-hidden="true">
+        <svg class="paper-tag-twine" width="20" height="14" viewBox="0 0 20 14" fill="none" aria-hidden="true">
+          <path d="M0 12 Q10 10 18 7" stroke="#f4efe2" stroke-width="1" />
+        </svg>
+        <span id="paper-tag-text" class="paper-tag-body"></span>
       </div>
 
-      <!-- Custom Letterpress Card Studio Drawer -->
-      <aside id="card-drawer" class="card-drawer" aria-label="Custom Letterpress Card Studio">
-        <div class="drawer-header">
-          <div>
-            <p class="drawer-eyebrow">Bespoke Letterpress</p>
-            <h2>Print Your Holiday Card</h2>
+      <!-- Diegetic Bunny Proof Inscription Slip (Moment V only) -->
+      <section
+        id="bunny-proof-overlay"
+        class="bunny-proof-overlay"
+        aria-label="Inscribe the Scribe's Proof"
+      >
+        <div class="proof-inner-rule">
+          <p class="proof-kicker">V &middot; The Scribe&rsquo;s Proof</p>
+          <input
+            id="proof-to"
+            class="proof-input"
+            type="text"
+            maxlength="36"
+            placeholder="Recipient's name"
+            aria-label="Recipient's name"
+          />
+          <input
+            id="proof-msg"
+            class="proof-input is-italic"
+            type="text"
+            maxlength="110"
+            placeholder="Season's Greetings from London"
+            aria-label="Holiday greeting"
+          />
+          <div class="proof-meta-row">
+            <span class="proof-label">Motif</span>
+            <div class="proof-links" role="group" aria-label="Card motif">
+              <button type="button" class="proof-choice" data-motif="holly">Holly</button>
+              <button type="button" class="proof-choice" data-motif="robin">Robin</button>
+              <button type="button" class="proof-choice" data-motif="star">Star</button>
+              <button type="button" class="proof-choice" data-motif="sleigh">Sleigh</button>
+            </div>
           </div>
-          <button id="btn-close-drawer" type="button" class="close-btn" aria-label="Close card studio">✕</button>
+          <div class="proof-meta-row">
+            <span class="proof-label">Seal</span>
+            <div id="proof-seals" class="proof-links" role="group" aria-label="Wax seal"></div>
+          </div>
+          <div class="proof-footer">
+            <button id="proof-cancel" type="button" class="proof-action">Return</button>
+            <button id="proof-send" type="button" class="proof-action is-primary">
+              Send to the Press &rarr;
+            </button>
+          </div>
         </div>
+      </section>
 
-        <label class="field-label" for="card-to">Recipient (optional)</label>
-        <input id="card-to" class="paper-input" type="text" maxlength="36" placeholder="e.g. Clara &amp; Oliver" />
-
-        <label class="field-label" for="card-msg">Greeting Message</label>
-        <textarea id="card-msg" class="paper-textarea" rows="3" maxlength="110"></textarea>
-        <div id="msg-presets" class="chip-row"></div>
-
-        <label class="field-label" for="card-from">Signed By</label>
-        <input id="card-from" class="paper-input" type="text" maxlength="40" placeholder="Winterlight Printing Workshop" />
-
-        <span class="field-label">Watercolor Motif</span>
-        <div class="motif-grid">
-          <button type="button" class="motif-btn" data-motif="holly">Holly</button>
-          <button type="button" class="motif-btn" data-motif="robin">Robin</button>
-          <button type="button" class="motif-btn" data-motif="star">Star</button>
-          <button type="button" class="motif-btn" data-motif="sleigh">Sleigh</button>
+      <!-- Printed Card Actions & Short Credits Strip (Moment XII only) -->
+      <aside id="card-cta-strip" class="card-cta-strip" aria-label="Printed card actions">
+        <div class="cta-links-row">
+          <button id="cta-save-png" type="button" class="cta-link">Save Postcard (PNG)</button>
+          <span class="cta-dot" aria-hidden="true">&middot;</span>
+          <button id="cta-share-link" type="button" class="cta-link">Copy Dispatch Link</button>
+          <span class="cta-dot" aria-hidden="true">&middot;</span>
+          <button id="cta-inscribe" type="button" class="cta-link">Inscribe Another</button>
         </div>
-
-        <span class="field-label">Wax Seal Color</span>
-        <div id="seal-swatches" class="seal-row"></div>
-
-        <button id="btn-print-card" type="button" class="primary-print-btn">
-          🖨 Print on Letterpress!
-        </button>
-        <div class="drawer-actions">
-          <button id="btn-share-card" type="button" class="secondary-action-btn">🔗 Share Link</button>
-          <button id="btn-save-png" type="button" class="secondary-action-btn">📸 Save PNG</button>
-        </div>
+        <hr class="ink-rule" />
+        <p class="short-credits">
+          Made with Three.js &middot; Illustrations AI-generated &amp; die-cut in code &middot;
+          Music by Kevin MacLeod (CC BY 3.0) &mdash;
+          <button id="inline-colophon-btn" type="button" class="cta-link">Full Colophon</button>
+        </p>
       </aside>
 
-      <div id="hotspot-tooltip" class="hotspot-tooltip" role="status" aria-live="polite"></div>
-      <div id="workshop-toast" class="workshop-toast" role="status" aria-live="polite"></div>
-
-      <div id="explore-hint" class="explore-hint" aria-live="polite">
-        Drag to orbit · Scroll to zoom · Click props, bunny, bear, postbox &amp; envelope
-      </div>
-
-      <aside class="controls-bar" aria-label="Commercial and diorama controls">
-        <span id="renderer-pill" class="renderer-pill" title="Active graphics backend">Init</span>
-        <span class="divider" aria-hidden="true"></span>
-        <button id="btn-replay" type="button" class="ctrl-btn is-accent" title="Replay 15-second commercial film">
-          ▶ Replay Film
-        </button>
-        <button id="btn-write-card" type="button" class="ctrl-btn is-warm" title="Customize and print your own greeting card">
-          ✒ Write Card
-        </button>
-        <div class="preset-group" role="group" aria-label="Camera views">
-          <button type="button" class="ctrl-btn preset-btn" data-preset="wide">Workshop</button>
-          <button type="button" class="ctrl-btn preset-btn" data-preset="sideLamp">Side Lamp</button>
-          <button type="button" class="ctrl-btn preset-btn" data-preset="bunnyDesk">Bunny Desk</button>
-          <button type="button" class="ctrl-btn preset-btn" data-preset="bunnyLadder">Ladder</button>
-          <button type="button" class="ctrl-btn preset-btn" data-preset="pressBear">Press Bear</button>
-          <button type="button" class="ctrl-btn preset-btn" data-preset="openCard">Open Card</button>
+      <!-- Playbill-Style Programme Index Panel (Moments I–XII) -->
+      <aside id="index-panel" class="index-panel" aria-label="Programme Index">
+        <div class="panel-header">
+          <div>
+            <p class="panel-kicker" id="index-progress">I &ndash; XII &middot; 0 of 12 lights lit</p>
+            <h2>Winterlight Programme</h2>
+          </div>
+          <button id="index-close" type="button" class="chrome-link is-dark">Close</button>
         </div>
-        <span class="divider" aria-hidden="true"></span>
-        <button id="btn-snow" type="button" class="ctrl-btn" aria-pressed="false" title="Toggle snow intensity">
-          ❄ Snow: Cozy
-        </button>
-        <button id="btn-snap" type="button" class="ctrl-btn is-active" aria-pressed="true" title="Toggle 12fps stop-motion snap cadence">
-          12fps: On
-        </button>
-        <button id="btn-sound" type="button" class="ctrl-btn" aria-pressed="false" title="Toggle subtle foley paper & switch sounds">
-          Sound: Off
-        </button>
+        <hr class="ink-rule" />
+        <ol id="index-list" class="index-list"></ol>
+        <hr class="ink-rule" />
+        <footer class="index-footer">
+          <button id="index-finale" type="button" class="panel-text-link">Skip to the Finale</button>
+          <button id="index-replay" type="button" class="panel-text-link">Replay the Film</button>
+        </footer>
+      </aside>
+
+      <!-- Book End-Papers Colophon Panel (Generated from CREDITS.md) -->
+      <aside id="colophon-panel" class="colophon-panel" aria-label="Colophon and Credits">
+        <div class="colophon-folio">
+          <div class="panel-header">
+            <div>
+              <p class="panel-kicker">End-Papers &amp; Attributions</p>
+              <h2>Colophon</h2>
+            </div>
+            <button id="colophon-close" type="button" class="chrome-link is-dark">Close</button>
+          </div>
+          <hr class="ink-rule" />
+          <div id="colophon-body" class="colophon-body"></div>
+        </div>
       </aside>
     </main>
     <script type="module" src="/src/main.ts"></script>
