@@ -6,15 +6,15 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Winterlight Printing Co. — A Holiday Pop-Up Programme</title>
+    <title>Winterlight Printing Co. — A Holiday Pop-Up Village</title>
   </head>
   <body>
-    <main id="stage-container" aria-label="Interactive 3D Paper Pop-Up Christmas Workshop">
+    <main id="stage-container" aria-label="Interactive 3D Paper Pop-Up Christmas Village">
       <div id="canvas-mount"></div>
 
       <div id="loading-veil" aria-live="polite">
         <div class="loading-folio">
-          <p class="loading-caption">Folding cardstock &amp; setting type</p>
+          <p class="loading-caption">Binding pages &amp; setting movable type</p>
           <p class="loading-title">Winterlight Printing Co.</p>
         </div>
       </div>
@@ -24,7 +24,7 @@
         id="wordmark-btn"
         type="button"
         class="chrome-link chrome-tl"
-        title="Return to the wide view (Esc)"
+        title="Return to the wide village view (Esc)"
       >
         Winterlight Printing Co.
       </button>
@@ -71,10 +71,33 @@
         Colophon
       </button>
 
+      <!-- Bottom-Right Skippable Opening Button (visible only during 18s Pop-Up Build) -->
+      <button
+        id="skip-opening-btn"
+        type="button"
+        class="chrome-link chrome-br"
+        title="Skip the opening pop-up build (Esc)"
+      >
+        Skip Opening
+      </button>
+
       <!-- Single-Line Contextual Bottom-Center Caption -->
       <p id="scene-caption" class="scene-caption" role="status" aria-live="polite"></p>
 
-      <!-- Hand-Tied Paper Tag Hover Label -->
+      <!-- Persistent Diegetic "Send a card" Tag tied to the Postbox from second one -->
+      <button
+        id="postbox-send-tag"
+        type="button"
+        class="paper-tag is-postbox-tag is-visible"
+        aria-label="Send a personalised holiday postcard"
+      >
+        <svg class="paper-tag-twine" width="18" height="14" viewBox="0 0 18 14" fill="none" aria-hidden="true">
+          <path d="M0 11 Q9 9 16 7" stroke="#f4efe2" stroke-width="1" />
+        </svg>
+        <span class="paper-tag-body">Send a card</span>
+      </button>
+
+      <!-- Hand-Tied Paper Tag Hover Label (Moments & already-found Curiosities only) -->
       <div id="paper-tag" class="paper-tag" aria-hidden="true">
         <svg class="paper-tag-twine" width="20" height="14" viewBox="0 0 20 14" fill="none" aria-hidden="true">
           <path d="M0 12 Q10 10 18 7" stroke="#f4efe2" stroke-width="1" />
@@ -82,20 +105,20 @@
         <span id="paper-tag-text" class="paper-tag-body"></span>
       </div>
 
-      <!-- Diegetic Bunny Proof Inscription Slip (Moment V only) -->
+      <!-- Diegetic Postcard Order & Inscription Slip (Postbox "Send a card" & Moment V) -->
       <section
         id="bunny-proof-overlay"
         class="bunny-proof-overlay"
-        aria-label="Inscribe the Scribe's Proof"
+        aria-label="Inscribe your Letterpress Postcard Order"
       >
         <div class="proof-inner-rule">
-          <p class="proof-kicker">V &middot; The Scribe&rsquo;s Proof</p>
+          <p class="proof-kicker">Postcard Order &middot; Live Press Proof</p>
           <input
             id="proof-to"
             class="proof-input"
             type="text"
             maxlength="36"
-            placeholder="Recipient's name"
+            placeholder="Recipient's name (sets window ornament)"
             aria-label="Recipient's name"
           />
           <input
@@ -105,6 +128,14 @@
             maxlength="110"
             placeholder="Season's Greetings from London"
             aria-label="Holiday greeting"
+          />
+          <input
+            id="proof-from"
+            class="proof-input"
+            type="text"
+            maxlength="40"
+            placeholder="From: Winterlight Printing Workshop"
+            aria-label="Sender's name"
           />
           <div class="proof-meta-row">
             <span class="proof-label">Motif</span>
@@ -120,46 +151,55 @@
             <div id="proof-seals" class="proof-links" role="group" aria-label="Wax seal"></div>
           </div>
           <div class="proof-footer">
-            <button id="proof-cancel" type="button" class="proof-action">Return</button>
+            <button id="proof-cancel" type="button" class="proof-action">Keep Exploring</button>
             <button id="proof-send" type="button" class="proof-action is-primary">
-              Send to the Press &rarr;
+              Strike on the Press &rarr;
             </button>
           </div>
         </div>
       </section>
 
-      <!-- Printed Card Actions & Short Credits Strip (Moment XII only) -->
+      <!-- Printed Card Actions & Short Credits Strip (Finale Card View) -->
       <aside id="card-cta-strip" class="card-cta-strip" aria-label="Printed card actions">
         <div class="cta-links-row">
           <button id="cta-save-png" type="button" class="cta-link">Save Postcard (PNG)</button>
           <span class="cta-dot" aria-hidden="true">&middot;</span>
-          <button id="cta-share-link" type="button" class="cta-link">Copy Dispatch Link</button>
+          <button id="cta-share-link" type="button" class="cta-link">Copy Share Link</button>
           <span class="cta-dot" aria-hidden="true">&middot;</span>
-          <button id="cta-inscribe" type="button" class="cta-link">Inscribe Another</button>
+          <button id="cta-inscribe" type="button" class="cta-link">Edit Card</button>
+          <span class="cta-dot" aria-hidden="true">&middot;</span>
+          <button id="cta-return-village" type="button" class="cta-link">View Village</button>
         </div>
         <hr class="ink-rule" />
         <p class="short-credits">
-          Made with Three.js &middot; Illustrations AI-generated &amp; die-cut in code &middot;
-          Music by Kevin MacLeod (CC BY 3.0) &mdash;
+          Made with Three.js &middot; AI watercolours die-cut in code &middot;
+          Music by Kevin MacLeod (CC BY 3.0) &middot;
           <button id="inline-colophon-btn" type="button" class="cta-link">Full Colophon</button>
         </p>
       </aside>
 
-      <!-- Playbill-Style Programme Index Panel (Moments I–XII) -->
+      <!-- Playbill-Style Programme Index Panel (Moments I–XII + Found Curiosities) -->
       <aside id="index-panel" class="index-panel" aria-label="Programme Index">
         <div class="panel-header">
           <div>
-            <p class="panel-kicker" id="index-progress">I &ndash; XII &middot; 0 of 12 lights lit</p>
+            <p class="panel-kicker" id="index-progress">I &ndash; XII &middot; 0 of 12 unfolded</p>
             <h2>Winterlight Programme</h2>
           </div>
           <button id="index-close" type="button" class="chrome-link is-dark">Close</button>
         </div>
         <hr class="ink-rule" />
-        <ol id="index-list" class="index-list"></ol>
+        <div class="index-scroll-area">
+          <ol id="index-list" class="index-list"></ol>
+          <div id="index-curiosities-block" class="index-curiosities-block" hidden>
+            <hr class="ink-rule" />
+            <p id="index-curiosities-kicker" class="panel-kicker">Curiosities &middot; 1 found</p>
+            <ul id="index-curiosities-list" class="index-curiosities-list"></ul>
+          </div>
+        </div>
         <hr class="ink-rule" />
         <footer class="index-footer">
-          <button id="index-finale" type="button" class="panel-text-link">Skip to the Finale</button>
-          <button id="index-replay" type="button" class="panel-text-link">Replay the Film</button>
+          <button id="index-finale" type="button" class="panel-text-link">Pull Finale Card</button>
+          <button id="index-replay" type="button" class="panel-text-link">Replay Opening</button>
         </footer>
       </aside>
 
@@ -177,6 +217,7 @@
           <div id="colophon-body" class="colophon-body"></div>
         </div>
       </aside>
+      <pre id="qa-dom-report" hidden aria-hidden="true"></pre>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

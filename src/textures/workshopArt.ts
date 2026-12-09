@@ -1,5 +1,6 @@
 import { applyPaperMottling } from './paperTextures';
 import { DEFAULT_CARD_CONFIG, type CardConfig, type CardMotif } from '../state/cardCustomization';
+import { paintProgressivePostcardCanvas } from './villageArt';
 
 function makeCanvas(w: number, h: number) {
   const canvas = document.createElement('canvas');
@@ -572,12 +573,26 @@ export function drawOuterPineTreeCanvas(variant: 0 | 1): HTMLCanvasElement {
   const { canvas, ctx } = makeCanvas(w, h);
   const cx = w / 2;
 
-  // Trunk
+  // Trunk with wide flared roots reaching cleanly to bottom row
   ctx.fillStyle = '#6c432b';
   ctx.strokeStyle = '#3a2216';
   ctx.lineWidth = 4;
-  ctx.fillRect(cx - 22, h - 135, 44, 110);
-  ctx.strokeRect(cx - 22, h - 135, 44, 110);
+  ctx.beginPath();
+  ctx.moveTo(cx - 24, h - 140);
+  ctx.lineTo(cx + 24, h - 140);
+  ctx.lineTo(cx + 34, h - 6);
+  ctx.lineTo(cx - 34, h - 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Snow cushion hugging trunk base
+  ctx.fillStyle = '#f2f4f8';
+  ctx.beginPath();
+  ctx.ellipse(cx, h - 10, 62, 16, 0, Math.PI, 0, false);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 
   const tiers = variant === 0 ? 4 : 5;
   const topY = 54;
@@ -1110,98 +1125,7 @@ export function paintGreetingCardCanvas(
   canvas: HTMLCanvasElement,
   config: CardConfig = DEFAULT_CARD_CONFIG,
 ): void {
-  const w = canvas.width;
-  const h = canvas.height;
-  const s = w / 768;
-  const ctx = canvas.getContext('2d')!;
-
-  // Thick cream cardstock
-  ctx.fillStyle = '#faf6ed';
-  ctx.fillRect(0, 0, w, h);
-
-  // Soft winter pale-blue & warm hearth watercolor washes
-  const wash1 = ctx.createRadialGradient(w * 0.22, h * 0.28, 20 * s, w * 0.22, h * 0.28, 260 * s);
-  wash1.addColorStop(0, 'rgba(176, 194, 218, 0.34)');
-  wash1.addColorStop(1, 'rgba(176, 194, 218, 0)');
-  ctx.fillStyle = wash1;
-  ctx.fillRect(0, 0, w, h);
-
-  const wash2 = ctx.createRadialGradient(w * 0.78, h * 0.68, 20 * s, w * 0.78, h * 0.68, 240 * s);
-  wash2.addColorStop(0, 'rgba(218, 190, 160, 0.26)');
-  wash2.addColorStop(1, 'rgba(218, 190, 160, 0)');
-  ctx.fillStyle = wash2;
-  ctx.fillRect(0, 0, w, h);
-
-  // Delicate double ink border
-  ctx.strokeStyle = '#4f2c1f';
-  ctx.lineWidth = 4 * s;
-  ctx.strokeRect(22 * s, 22 * s, w - 44 * s, h - 44 * s);
-  ctx.strokeStyle = 'rgba(145, 42, 34, 0.45)';
-  ctx.lineWidth = 2 * s;
-  ctx.strokeRect(34 * s, 34 * s, w - 68 * s, h - 68 * s);
-
-  // Watercolor motif at top center
-  drawCardMotifIllustration(ctx, config.motif, w / 2, 102 * s, s);
-
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  const hasRecipient = config.recipient.trim().length > 0;
-  if (hasRecipient) {
-    ctx.fillStyle = '#731f1a';
-    ctx.font = `700 ${Math.round(38 * s)}px Georgia, "Palatino Linotype", serif`;
-    ctx.fillText(`For ${config.recipient.trim()}`, w / 2, 178 * s, w - 120 * s);
-  } else {
-    ctx.fillStyle = '#731f1a';
-    ctx.font = `700 ${Math.round(46 * s)}px Georgia, "Palatino Linotype", serif`;
-    ctx.fillText('CHRISTMAS POP-UP', w / 2, 186 * s);
-  }
-
-  // Wrapped custom holiday message
-  ctx.fillStyle = '#3e2318';
-  const msgFontSize = config.message.length > 52 ? 25 * s : 32 * s;
-  ctx.font = `italic ${Math.round(msgFontSize)}px Georgia, "Palatino Linotype", serif`;
-  const lines = wrapCenteredLines(ctx, config.message || DEFAULT_CARD_CONFIG.message, w - 140 * s, 3);
-  const lineH = msgFontSize * 1.32;
-  const msgStartY = (lines.length > 1 ? 256 : 268) * s;
-  for (let i = 0; i < lines.length; i++) {
-    ctx.fillText(lines[i], w / 2, msgStartY + i * lineH);
-  }
-
-  // Footer signature
-  ctx.fillStyle = 'rgba(79, 44, 31, 0.78)';
-  ctx.font = `600 ${Math.round(20 * s)}px Georgia, serif`;
-  const senderLabel = config.sender.trim() || DEFAULT_CARD_CONFIG.sender;
-  ctx.fillText(senderLabel.toUpperCase(), w / 2, 392 * s, w - 160 * s);
-
-  // Collector Master Printer Gold Rosette Seal (unlocked at 7/7 secrets!)
-  if (config.collectorSealUnlocked) {
-    ctx.save();
-    ctx.translate(w - 108 * s, h - 98 * s);
-    ctx.fillStyle = '#d3a244';
-    ctx.strokeStyle = '#6d4713';
-    ctx.lineWidth = 2.2 * s;
-    ctx.beginPath();
-    for (let i = 0; i < 24; i++) {
-      const a = (i * Math.PI) / 12;
-      const r = (i % 2 === 0 ? 34 : 29) * s;
-      const x = Math.cos(a) * r;
-      const y = Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#fff5d9';
-    ctx.font = `700 ${Math.round(10 * s)}px Georgia, serif`;
-    ctx.fillText('MASTER', 0, -6 * s);
-    ctx.fillText('7 / 7', 0, 8 * s);
-    ctx.restore();
-  }
-
-  applyPaperMottling(ctx, w, h, 803, 0.05);
+  paintProgressivePostcardCanvas(canvas, config, false);
 }
 
 export function drawGreetingCardCanvas(config: CardConfig = DEFAULT_CARD_CONFIG): HTMLCanvasElement {

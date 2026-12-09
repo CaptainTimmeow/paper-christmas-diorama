@@ -11,6 +11,8 @@ export interface KissCutOptions {
   isIsolatedOnWhite?: boolean;
   minComponentRatio?: number;
   paperColor?: string;
+  trimToVisible?: boolean;
+  whiteCutoff?: number;
 }
 
 export interface ExtrudedCardstockOptions {
@@ -49,7 +51,6 @@ function computeDistanceField(mask: Uint8Array, w: number, h: number): Float32Ar
   }
 
   const SQRT2 = 1.41421356;
-  // Forward pass
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const idx = y * w + x;
@@ -65,7 +66,6 @@ function computeDistanceField(mask: Uint8Array, w: number, h: number): Float32Ar
     }
   }
 
-  // Backward pass
   for (let y = h - 1; y >= 0; y--) {
     for (let x = w - 1; x >= 0; x--) {
       const idx = y * w + x;
@@ -85,7 +85,11 @@ function computeDistanceField(mask: Uint8Array, w: number, h: number): Float32Ar
 
 /**
  * Converts a watercolor illustration (either isolated on #FFFFFF or a transparent canvas)
- * into a crisp die-cut cardstock sheet with a tactile warm cream kiss-cut paper margin.
+ * into a crisp die-cut cardstock sheet with:
+ *   1. Automatic removal of detached outer AI sticker-outline rings & white moats
+ *   2. Warm cream edge de-fringing so zero #FFFFFF halo remains around sepia ink
+ *   3. Subtle antique cream kiss-cut cardstock rim (#efe7d6)
+ *   4. Tight crop to exact visible pixels (alpha >= 112) so bottom row = lowest visible pixel.
  */
 export function prepareKissCutCanvas(
   source: HTMLImageElement | HTMLCanvasElement,
@@ -93,15 +97,17 @@ export function prepareKissCutCanvas(
 ): HTMLCanvasElement {
   const {
     maxSize = 720,
-    marginPx = 13,
+    marginPx = 6,
     isIsolatedOnWhite = true,
-    minComponentRatio = 0.06,
-    paperColor = '#f4efe2',
+    minComponentRatio = 0.02,
+    paperColor = '#efe7d6',
+    trimToVisible = true,
+    whiteCutoff = 218,
   } = options;
 
   const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
   const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
-  const scale = Math.min(1, maxSize / Math.max(srcW, srcH));
+  const scale = Math.min(1, maxSize / Math.max(1, Math.max(srcW, srcH)));
   const scaledW = Math.max(8, Math.round(srcW * scale));
   const scaledH = Math.max(8, Math.round(srcH * scale));
 
@@ -127,29 +133,136 @@ export function prepareKissCutCanvas(
   const total = w * h;
   const fgMask = new Uint8Array(total);
 
+  const paperCol = new THREE.Color(paperColor);
+  const pr = Math.round(paperCol.r * 255);
+  const pg = Math.round(paperCol.g * 255);
+  const pb = Math.round(paperCol.b * 255);
+
   if (isIsolatedOnWhite) {
-    // 4-corner BFS flood fill over near-white exterior background so white fur/paper
-    // enclosed inside sepia ink lines stays intact.
     const isNearWhite = (i4: number) => {
       const r = px[i4];
       const g = px[i4 + 1];
       const b = px[i4 + 2];
       const a = px[i4 + 3];
-      if (a < 32) return true;
+      if (a < 36) return true;
       const minC = Math.min(r, g, b);
       const maxC = Math.max(r, g, b);
-      return minC > 224 && maxC - minC < 26;
+      return minC > whiteCutoff && maxC - minC < 30;
     };
 
+    // Pass 1: 8-connected components on non-white ink/paint pixels to detect and strip
+    // any detached outer thin sticker-border rings (like bear-press & christmas-tree)
+    // BEFORE running exterior flood-fill, so white sticker moats flood away cleanly.
+    const inkMask = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+      inkMask[i] = isNearWhite(i * 4) ? 0 : 1;
+    }
+
+    const inkLabels = new Int32Array(total);
+    const inkAreas: number[] = [0];
+    const compMinX: number[] = [0];
+    const compMaxX: number[] = [0];
+    const compMinY: number[] = [0];
+    const compMaxY: number[] = [0];
+    let numInkLabels = 0;
+    const bfsQ = new Int32Array(total);
+
+    for (let i = 0; i < total; i++) {
+      if (!inkMask[i] || inkLabels[i] !== 0) continue;
+      numInkLabels++;
+      let area = 0;
+      let qH = 0;
+      let qT = 0;
+      let minX = w;
+      let maxX = 0;
+      let minY = h;
+      let maxY = 0;
+
+      inkLabels[i] = numInkLabels;
+      bfsQ[qT++] = i;
+
+      while (qH < qT) {
+        const idx = bfsQ[qH++];
+        area++;
+        const x = idx % w;
+        const y = (idx - x) / w;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            if (nx < 0 || nx >= w) continue;
+            const nIdx = ny * w + nx;
+            if (inkMask[nIdx] && inkLabels[nIdx] === 0) {
+              inkLabels[nIdx] = numInkLabels;
+              bfsQ[qT++] = nIdx;
+            }
+          }
+        }
+      }
+
+      inkAreas[numInkLabels] = area;
+      compMinX[numInkLabels] = minX;
+      compMaxX[numInkLabels] = maxX;
+      compMinY[numInkLabels] = minY;
+      compMaxY[numInkLabels] = maxY;
+    }
+
+    let mainLabel = 0;
+    let maxInkArea = 0;
+    for (let l = 1; l <= numInkLabels; l++) {
+      if (inkAreas[l] > maxInkArea) {
+        maxInkArea = inkAreas[l];
+        mainLabel = l;
+      }
+    }
+
+    if (mainLabel > 0) {
+      const mainW = Math.max(1, compMaxX[mainLabel] - compMinX[mainLabel] + 1);
+      const mainH = Math.max(1, compMaxY[mainLabel] - compMinY[mainLabel] + 1);
+      const stripLabel = new Uint8Array(numInkLabels + 1);
+
+      for (let l = 1; l <= numInkLabels; l++) {
+        if (l === mainLabel) continue;
+        const bw = compMaxX[l] - compMinX[l] + 1;
+        const bh = compMaxY[l] - compMinY[l] + 1;
+        const bboxFill = inkAreas[l] / Math.max(1, bw * bh);
+        const enclosesOrSpans = bw > mainW * 0.62 || bh > mainH * 0.62;
+        const isHollowStickerRing = enclosesOrSpans && bboxFill < 0.095;
+        const isTinyDust = inkAreas[l] < Math.max(32, maxInkArea * 0.0025);
+        if (isHollowStickerRing || isTinyDust) {
+          stripLabel[l] = 1;
+        }
+      }
+
+      for (let i = 0; i < total; i++) {
+        const l = inkLabels[i];
+        if (l > 0 && stripLabel[l]) {
+          const i4 = i * 4;
+          px[i4] = 255;
+          px[i4 + 1] = 255;
+          px[i4 + 2] = 255;
+          px[i4 + 3] = 255;
+        }
+      }
+    }
+
+    // Pass 2: 4-corner BFS flood fill over near-white exterior background so white fur/paper
+    // enclosed inside sepia ink lines stays intact while exterior + former sticker moats flood out.
     const exterior = new Uint8Array(total);
-    const queue = new Int32Array(total);
     let qHead = 0;
     let qTail = 0;
 
     const tryPush = (idx: number) => {
       if (!exterior[idx] && isNearWhite(idx * 4)) {
         exterior[idx] = 1;
-        queue[qTail++] = idx;
+        bfsQ[qTail++] = idx;
       }
     };
 
@@ -159,7 +272,7 @@ export function prepareKissCutCanvas(
     tryPush(h * w - 1);
 
     while (qHead < qTail) {
-      const idx = queue[qHead++];
+      const idx = bfsQ[qHead++];
       const x = idx % w;
       const y = (idx - x) / w;
       if (x > 0) tryPush(idx - 1);
@@ -172,11 +285,10 @@ export function prepareKissCutCanvas(
       fgMask[i] = exterior[i] ? 0 : 1;
     }
 
-    // Remove stray specks & detached thin sticker-outline rings
+    // Pass 3: Clean up any tiny disconnected foreground crumbs
     const labels = new Int32Array(total);
     const areas: number[] = [0];
     let currentLabel = 0;
-    const compQueue = new Int32Array(total);
 
     for (let i = 0; i < total; i++) {
       if (!fgMask[i] || labels[i] !== 0) continue;
@@ -185,24 +297,28 @@ export function prepareKissCutCanvas(
       let cHead = 0;
       let cTail = 0;
       labels[i] = currentLabel;
-      compQueue[cTail++] = i;
+      bfsQ[cTail++] = i;
 
       while (cHead < cTail) {
-        const idx = compQueue[cHead++];
+        const idx = bfsQ[cHead++];
         area++;
         const x = idx % w;
         const y = (idx - x) / w;
-        const neighbors = [
-          x > 0 ? idx - 1 : -1,
-          x < w - 1 ? idx + 1 : -1,
-          y > 0 ? idx - w : -1,
-          y < h - 1 ? idx + w : -1,
-        ];
-        for (const n of neighbors) {
-          if (n >= 0 && fgMask[n] && labels[n] === 0) {
-            labels[n] = currentLabel;
-            compQueue[cTail++] = n;
-          }
+        if (x > 0 && fgMask[idx - 1] && labels[idx - 1] === 0) {
+          labels[idx - 1] = currentLabel;
+          bfsQ[cTail++] = idx - 1;
+        }
+        if (x < w - 1 && fgMask[idx + 1] && labels[idx + 1] === 0) {
+          labels[idx + 1] = currentLabel;
+          bfsQ[cTail++] = idx + 1;
+        }
+        if (y > 0 && fgMask[idx - w] && labels[idx - w] === 0) {
+          labels[idx - w] = currentLabel;
+          bfsQ[cTail++] = idx - w;
+        }
+        if (y < h - 1 && fgMask[idx + w] && labels[idx + w] === 0) {
+          labels[idx + w] = currentLabel;
+          bfsQ[cTail++] = idx + w;
         }
       }
       areas[currentLabel] = area;
@@ -219,6 +335,25 @@ export function prepareKissCutCanvas(
         fgMask[i] = 0;
       }
     }
+
+    // Pass 4: Edge de-fringing — any pale near-white anti-aliased boundary pixel within 2px of
+    // exterior is warm-tinted to match the cream paper stock so zero #FFFFFF fringe survives.
+    const extDist = computeDistanceField(exterior, w, h);
+    for (let i = 0; i < total; i++) {
+      if (!fgMask[i] || extDist[i] > 2.4) continue;
+      const i4 = i * 4;
+      const r = px[i4];
+      const g = px[i4 + 1];
+      const b = px[i4 + 2];
+      const minC = Math.min(r, g, b);
+      const maxC = Math.max(r, g, b);
+      if (minC > 185 && maxC - minC < 36) {
+        const whiteness = Math.min(1, (minC - 185) / 55);
+        px[i4] = Math.round(r * (1 - whiteness) + pr * whiteness);
+        px[i4 + 1] = Math.round(g * (1 - whiteness) + pg * whiteness);
+        px[i4 + 2] = Math.round(b * (1 - whiteness) + pb * whiteness);
+      }
+    }
   } else {
     for (let i = 0; i < total; i++) {
       fgMask[i] = px[i * 4 + 3] > 42 ? 1 : 0;
@@ -227,12 +362,6 @@ export function prepareKissCutCanvas(
 
   // Distance field for smooth rounded kiss-cut cardstock margin
   const dist = computeDistanceField(fgMask, w, h);
-
-  // Parse paper base RGB
-  const paperCol = new THREE.Color(paperColor);
-  const pr = Math.round(paperCol.r * 255);
-  const pg = Math.round(paperCol.g * 255);
-  const pb = Math.round(paperCol.b * 255);
 
   const out = document.createElement('canvas');
   out.width = w;
@@ -245,7 +374,6 @@ export function prepareKissCutCanvas(
     const d = dist[i];
     const i4 = i * 4;
     if (d > marginPx + 1.0) {
-      // Keep RGB warm cream so ExtrudeGeometry UVs near contour edges never sample black
       oData[i4] = pr;
       oData[i4 + 1] = pg;
       oData[i4 + 2] = pb;
@@ -253,17 +381,16 @@ export function prepareKissCutCanvas(
       continue;
     }
 
-    const edgeAlpha = Math.max(0, Math.min(1, (marginPx + 0.8 - d) / 1.4));
+    const edgeAlpha = Math.max(0, Math.min(1, (marginPx + 0.8 - d) / 1.3));
     if (fgMask[i]) {
       const srcA = isIsolatedOnWhite ? 1 : px[i4 + 3] / 255;
-      // Blend painted artwork cleanly over cream watercolor paper stock
       oData[i4] = Math.round(px[i4] * srcA + pr * (1 - srcA));
       oData[i4 + 1] = Math.round(px[i4 + 1] * srcA + pg * (1 - srcA));
       oData[i4 + 2] = Math.round(px[i4 + 2] * srcA + pb * (1 - srcA));
       oData[i4 + 3] = Math.round(edgeAlpha * 255);
     } else {
-      // Subtle soft bevel shadow right along outer cut rim
-      const rimShade = d > marginPx - 1.4 ? 0.94 : 1.0;
+      // Warm deckle bevel shade along outer cut cardstock rim (never bright white)
+      const rimShade = d > marginPx - 1.5 ? 0.92 : 0.985;
       oData[i4] = Math.round(pr * rimShade);
       oData[i4 + 1] = Math.round(pg * rimShade);
       oData[i4 + 2] = Math.round(pb * rimShade);
@@ -272,15 +399,48 @@ export function prepareKissCutCanvas(
   }
 
   oCtx.putImageData(outImg, 0, 0);
-  // Subtle unified cold-press cotton paper mottling across both margin and painting
   applyPaperMottling(oCtx, w, h, 31415, 0.045);
 
-  return out;
+  if (!trimToVisible) {
+    return out;
+  }
+
+  // Tightly crop to exact visible pixels (alpha >= 112) so there is ZERO transparent
+  // canvas padding below or around the cutout: row (trimmed.height - 1) IS the lowest visible pixel!
+  const finalData = oCtx.getImageData(0, 0, w, h).data;
+  let visMinX = w;
+  let visMaxX = -1;
+  let visMinY = h;
+  let visMaxY = -1;
+
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      if (finalData[(rowOff + x) * 4 + 3] >= 112) {
+        if (x < visMinX) visMinX = x;
+        if (x > visMaxX) visMaxX = x;
+        if (y < visMinY) visMinY = y;
+        if (y > visMaxY) visMaxY = y;
+      }
+    }
+  }
+
+  if (visMaxX < visMinX || visMaxY < visMinY) {
+    return out;
+  }
+
+  const trimW = Math.max(4, visMaxX - visMinX + 1);
+  const trimH = Math.max(4, visMaxY - visMinY + 1);
+  const trimmed = document.createElement('canvas');
+  trimmed.width = trimW;
+  trimmed.height = trimH;
+  const tCtx = trimmed.getContext('2d')!;
+  tCtx.drawImage(out, visMinX, visMinY, trimW, trimH, 0, 0, trimW, trimH);
+  return trimmed;
 }
 
 /**
- * Moore-Neighbor contour tracer on a padded binary grid (guaranteeing a single
- * closed perimeter loop).
+ * Moore-Neighbor contour tracer on a padded binary grid.
  */
 function traceMooreContour(grid: Uint8Array, gw: number, gh: number): Array<[number, number]> {
   let startX = -1;
@@ -296,14 +456,13 @@ function traceMooreContour(grid: Uint8Array, gw: number, gh: number): Array<[num
   }
   if (startX < 0) return [];
 
-  // 8-neighbors clockwise starting from West
   const dx = [-1, -1, 0, 1, 1, 1, 0, -1];
   const dy = [0, -1, -1, -1, 0, 1, 1, 1];
 
   const points: Array<[number, number]> = [[startX, startY]];
   let cx = startX;
   let cy = startY;
-  let backDir = 0; // came from West (since scan is left->right, top->bottom)
+  let backDir = 0;
 
   const maxSteps = gw * gh * 4;
   for (let step = 0; step < maxSteps; step++) {
@@ -319,7 +478,6 @@ function traceMooreContour(grid: Uint8Array, gw: number, gh: number): Array<[num
         points.push([nx, ny]);
         cx = nx;
         cy = ny;
-        // Backtrack direction from the cell we stepped from
         backDir = (dir + 4) % 8;
         found = true;
         break;
@@ -383,10 +541,9 @@ function chaikinClosed(pts: Array<[number, number]>): Array<[number, number]> {
 }
 
 /**
- * Extracts a 3D extruded cardstock mesh from a kiss-cut RGBA canvas, remapping
- * front/back UVs 0..1 cleanly and giving the perimeter cut edges raw cream
- * cardboard material. Automatically falls back to a 2-layer alpha-tested sandwich
- * if contour extraction encounters a degenerate shape.
+ * Extracts a 3D extruded cardstock mesh from a tightly cropped kiss-cut RGBA canvas.
+ * When `anchorBottom: true`, normalizes the final geometry bounding box after UV projection
+ * so the lowest visible vertex sits at exact local `y === 0.000`.
  */
 export function buildExtrudedCardstockMesh(
   cutoutCanvas: HTMLCanvasElement,
@@ -396,13 +553,13 @@ export function buildExtrudedCardstockMesh(
   const {
     width,
     height,
-    thickness = 0.045,
-    gridRes = 104,
+    thickness = 0.042,
+    gridRes = 96,
     anchorBottom = false,
-    bumpScale = 0.044,
+    bumpScale = 0.042,
     repeatX = 1.6,
     repeatY = 1.6,
-    edgeColor = '#efe8da',
+    edgeColor = '#eae1d0',
     emissive,
     emissiveIntensity = 0,
   } = options;
@@ -434,7 +591,7 @@ export function buildExtrudedCardstockMesh(
     roughness: 0.98,
     metalness: 0.0,
     bumpMap,
-    bumpScale: 0.03,
+    bumpScale: 0.028,
   });
 
   try {
@@ -448,15 +605,19 @@ export function buildExtrudedCardstockMesh(
     const sData = sCtx.getImageData(0, 0, gridRes, gridRes).data;
 
     const grid = new Uint8Array(gw * gh);
+    let componentCount = 0;
+    const visited = new Uint8Array(gw * gh);
+    const cQueue = new Int32Array(gw * gh);
+
     for (let y = 0; y < gridRes; y++) {
       for (let x = 0; x < gridRes; x++) {
-        if (sData[(y * gridRes + x) * 4 + 3] >= 110) {
+        if (sData[(y * gridRes + x) * 4 + 3] >= 112) {
           grid[(y + 1) * gw + (x + 1)] = 1;
         }
       }
     }
 
-    // Morphological 1-cell dilation on grid so contour slightly encompasses the anti-aliased edge
+    // Morphological 1-cell dilation
     const dilated = new Uint8Array(gw * gh);
     for (let y = 1; y < gh - 1; y++) {
       for (let x = 1; x < gw - 1; x++) {
@@ -473,64 +634,136 @@ export function buildExtrudedCardstockMesh(
       }
     }
 
-    const rawContour = traceMooreContour(dilated, gw, gh);
-    if (rawContour.length >= 8) {
-      // Close loop for RDP then open again
-      const simplified = rdpSimplify([...rawContour, rawContour[0]], 0.85);
-      simplified.pop();
-      const smoothed = chaikinClosed(simplified);
-
-      if (smoothed.length >= 6) {
-        const vecs = smoothed.map(([gx, gy]) => {
-          const u = (gx - 1) / gridRes;
-          const v = 1 - (gy - 1) / gridRes;
-          const wx = (u - 0.5) * width;
-          const wy = anchorBottom ? v * height : (v - 0.5) * height;
-          return new THREE.Vector2(wx, wy);
-        });
-
-        // Ensure CCW winding for Three.js Shape
-        if (THREE.ShapeUtils.isClockWise(vecs)) {
-          vecs.reverse();
+    // Count connected components on dilated grid: if > 1 separate islands exist (e.g. a detached
+    // stack of sheets beside a press), Moore contour only traces 1 island, so use the 2-layer
+    // alpha-tested cardstock sandwich so zero sub-props ever get clipped!
+    for (let i = 0; i < gw * gh; i++) {
+      if (!dilated[i] || visited[i]) continue;
+      componentCount++;
+      let qH = 0;
+      let qT = 0;
+      visited[i] = 1;
+      cQueue[qT++] = i;
+      while (qH < qT) {
+        const cur = cQueue[qH++];
+        const cx = cur % gw;
+        const cy = (cur - cx) / gw;
+        const nbrs = [
+          cx > 0 ? cur - 1 : -1,
+          cx < gw - 1 ? cur + 1 : -1,
+          cy > 0 ? cur - gw : -1,
+          cy < gh - 1 ? cur + gw : -1,
+        ];
+        for (const n of nbrs) {
+          if (n >= 0 && dilated[n] && !visited[n]) {
+            visited[n] = 1;
+            cQueue[qT++] = n;
+          }
         }
+      }
+    }
 
-        const shape = new THREE.Shape(vecs);
-        const geo = new THREE.ExtrudeGeometry(shape, {
-          depth: thickness,
-          bevelEnabled: true,
-          bevelThickness: 0.004,
-          bevelSize: 0.003,
-          bevelSegments: 1,
-          curveSegments: 1,
-        });
-        geo.translate(0, 0, -thickness * 0.5);
-
-        // Remap front/back UVs 0..1 cleanly from local XY positions
-        const pos = geo.attributes.position;
-        const uv = geo.attributes.uv;
-        for (let i = 0; i < pos.count; i++) {
-          const px = pos.getX(i);
-          const py = pos.getY(i);
-          const u = Math.max(0, Math.min(1, px / width + 0.5));
-          const v = Math.max(
-            0,
-            Math.min(1, anchorBottom ? py / height : py / height + 0.5),
-          );
-          uv.setXY(i, u, v);
+    // Also detect interior transparent holes (e.g. open canopy window of market stall):
+    // flood-fill 0-cells on `dilated` from corner (0,0); any unreached 0-cell is an interior window!
+    const extZero = new Uint8Array(gw * gh);
+    let ezH = 0;
+    let ezT = 0;
+    extZero[0] = 1;
+    cQueue[ezT++] = 0;
+    while (ezH < ezT) {
+      const cur = cQueue[ezH++];
+      const cx = cur % gw;
+      const cy = (cur - cx) / gw;
+      const nbrs = [
+        cx > 0 ? cur - 1 : -1,
+        cx < gw - 1 ? cur + 1 : -1,
+        cy > 0 ? cur - gw : -1,
+        cy < gh - 1 ? cur + gw : -1,
+      ];
+      for (const n of nbrs) {
+        if (n >= 0 && !dilated[n] && !extZero[n]) {
+          extZero[n] = 1;
+          cQueue[ezT++] = n;
         }
-        uv.needsUpdate = true;
+      }
+    }
+    let hasInteriorHole = false;
+    for (let i = 0; i < gw * gh; i++) {
+      if (!dilated[i] && !extZero[i]) {
+        hasInteriorHole = true;
+        break;
+      }
+    }
 
-        const mesh = new THREE.Mesh(geo, [frontMat, edgeMat]);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        return mesh;
+    if (componentCount === 1 && !hasInteriorHole) {
+      const rawContour = traceMooreContour(dilated, gw, gh);
+      if (rawContour.length >= 8) {
+        const simplified = rdpSimplify([...rawContour, rawContour[0]], 0.85);
+        simplified.pop();
+        const smoothed = chaikinClosed(simplified);
+
+        if (smoothed.length >= 6) {
+          const vecs = smoothed.map(([gx, gy]) => {
+            const u = (gx - 1) / gridRes;
+            const v = 1 - (gy - 1) / gridRes;
+            const wx = (u - 0.5) * width;
+            const wy = anchorBottom ? v * height : (v - 0.5) * height;
+            return new THREE.Vector2(wx, wy);
+          });
+
+          if (THREE.ShapeUtils.isClockWise(vecs)) {
+            vecs.reverse();
+          }
+
+          const shape = new THREE.Shape(vecs);
+          const geo = new THREE.ExtrudeGeometry(shape, {
+            depth: thickness,
+            bevelEnabled: true,
+            bevelThickness: 0.0035,
+            bevelSize: 0.0025,
+            bevelSegments: 1,
+            curveSegments: 1,
+          });
+          geo.translate(0, 0, -thickness * 0.5);
+
+          // Project UVs BEFORE shifting minY so texture pixels never slide relative to the contour
+          const pos = geo.attributes.position;
+          const uv = geo.attributes.uv;
+          for (let i = 0; i < pos.count; i++) {
+            const px = pos.getX(i);
+            const py = pos.getY(i);
+            const u = Math.max(0, Math.min(1, px / width + 0.5));
+            const v = Math.max(
+              0,
+              Math.min(1, anchorBottom ? py / height : py / height + 0.5),
+            );
+            uv.setXY(i, u, v);
+          }
+          uv.needsUpdate = true;
+
+          if (anchorBottom) {
+            geo.computeBoundingBox();
+            if (geo.boundingBox) {
+              geo.translate(0, -geo.boundingBox.min.y, 0);
+              geo.computeBoundingBox();
+            }
+          }
+
+          const mesh = new THREE.Mesh(geo, [frontMat, edgeMat]);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.userData.cardstockWidth = width;
+          mesh.userData.cardstockHeight = height;
+          mesh.userData.anchorBottom = anchorBottom;
+          return mesh;
+        }
       }
     }
   } catch (err) {
     console.warn('ExtrudeGeometry fallback triggered for cardstock cutout:', err);
   }
 
-  // Fallback: 2-layer alpha-tested sandwich (front watercolor + cream cardstock backer)
+  // Fallback (or multi-island cutout): 3-layer alpha-tested cardstock sandwich
   const alphaMap = extractAlphaMap(cutoutCanvas);
   const group = new THREE.Group();
   const planeGeo = new THREE.PlaneGeometry(width, height);
@@ -541,30 +774,35 @@ export function buildExtrudedCardstockMesh(
   const fallbackFrontMat = new THREE.MeshStandardMaterial({
     ...frontMatParams,
     alphaMap,
-    alphaTest: 0.45,
+    alphaTest: 0.44,
     transparent: false,
   });
   const frontPlane = new THREE.Mesh(planeGeo, fallbackFrontMat);
-  frontPlane.position.z = thickness * 0.25;
+  frontPlane.position.z = thickness * 0.32;
   frontPlane.castShadow = true;
   frontPlane.receiveShadow = true;
   group.add(frontPlane);
 
-  const backPlane = new THREE.Mesh(
-    planeGeo,
-    new THREE.MeshStandardMaterial({
-      color: edgeColor,
-      alphaMap,
-      alphaTest: 0.45,
-      roughness: 0.98,
-      metalness: 0.0,
-      side: THREE.DoubleSide,
-    }),
-  );
-  backPlane.position.z = -thickness * 0.25;
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: edgeColor,
+    alphaMap,
+    alphaTest: 0.44,
+    roughness: 0.98,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  const midPlane = new THREE.Mesh(planeGeo, coreMat);
+  midPlane.position.z = 0;
+  group.add(midPlane);
+
+  const backPlane = new THREE.Mesh(planeGeo, coreMat);
+  backPlane.position.z = -thickness * 0.32;
   backPlane.castShadow = true;
   backPlane.receiveShadow = true;
   group.add(backPlane);
 
+  group.userData.cardstockWidth = width;
+  group.userData.cardstockHeight = height;
+  group.userData.anchorBottom = anchorBottom;
   return group;
 }

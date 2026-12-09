@@ -1,5 +1,7 @@
 export type CardMotif = 'holly' | 'robin' | 'star' | 'sleigh';
 
+export const ALL_MOMENTS_MASK = 0xfff; // 12 bits (Moments I..XII)
+
 export interface CardConfig {
   recipient: string;
   message: string;
@@ -7,6 +9,8 @@ export interface CardConfig {
   motif: CardMotif;
   sealColor: string;
   collectorSealUnlocked: boolean;
+  unlockedMask: number;
+  isSharedArrival: boolean;
 }
 
 export const DEFAULT_CARD_CONFIG: CardConfig = {
@@ -16,6 +20,8 @@ export const DEFAULT_CARD_CONFIG: CardConfig = {
   motif: 'holly',
   sealColor: '#a42d26',
   collectorSealUnlocked: false,
+  unlockedMask: 0,
+  isSharedArrival: false,
 };
 
 export const SEAL_COLOR_PRESETS: Array<{ label: string; hex: string }> = [
@@ -42,29 +48,61 @@ function clampText(val: string | null, maxLen: number, fallback: string): string
 }
 
 /**
- * Parses URL query parameters (?to=&msg=&from=&motif=&seal=) into CardConfig
- * so shared links immediately customize the 3D letterpress greeting card.
+ * Extracts the single display monogram initial for the recipient's personalised
+ * snow-dusted shopfront ornament and matching postcard motif.
+ */
+export function getRecipientInitial(recipient: string): string {
+  const cleaned = recipient.trim();
+  if (!cleaned) return '';
+  for (const ch of cleaned) {
+    if (/\p{L}|\p{N}/u.test(ch)) {
+      return ch.toUpperCase();
+    }
+  }
+  return cleaned[0].toUpperCase();
+}
+
+/**
+ * Parses URL query parameters (?to=&msg=&from=&motif=&seal=&m=) into CardConfig
+ * so shared links immediately personalise the shopfront ornament, world state, and card.
  */
 export function loadCardConfigFromUrl(): CardConfig {
   const params = new URLSearchParams(window.location.search);
   const motifParam = params.get('motif') as CardMotif | null;
   const sealParam = params.get('seal');
-  const validHex = sealParam && /^#[0-9a-fA-F]{6}$/.test(sealParam)
-    ? sealParam
-    : DEFAULT_CARD_CONFIG.sealColor;
+  const normalizedSeal =
+    sealParam && /^#?[0-9a-fA-F]{6}$/.test(sealParam)
+      ? sealParam.startsWith('#')
+        ? sealParam
+        : `#${sealParam}`
+      : DEFAULT_CARD_CONFIG.sealColor;
+
+  const maskParam = params.get('m');
+  let unlockedMask = 0;
+  if (maskParam && /^[0-9a-fA-F]{1,3}$/.test(maskParam)) {
+    unlockedMask = parseInt(maskParam, 16) & ALL_MOMENTS_MASK;
+  } else if (params.has('to') || params.has('msg')) {
+    // Shared links sent to a recipient default to a warm unfolded village if m was omitted
+    unlockedMask = ALL_MOMENTS_MASK;
+  }
+
+  const isSharedArrival =
+    params.has('to') || params.has('msg') || params.has('from') || params.has('m');
 
   return {
     recipient: clampText(params.get('to'), 36, DEFAULT_CARD_CONFIG.recipient),
     message: clampText(params.get('msg'), 110, DEFAULT_CARD_CONFIG.message),
     sender: clampText(params.get('from'), 40, DEFAULT_CARD_CONFIG.sender),
     motif: motifParam && VALID_MOTIFS.has(motifParam) ? motifParam : DEFAULT_CARD_CONFIG.motif,
-    sealColor: validHex,
-    collectorSealUnlocked: false,
+    sealColor: normalizedSeal,
+    collectorSealUnlocked: unlockedMask === ALL_MOMENTS_MASK,
+    unlockedMask,
+    isSharedArrival,
   };
 }
 
 /**
- * Encodes non-default card customization fields into a shareable URL.
+ * Encodes card customization and unfolded world state into a clean shareable URL (no backend).
  */
 export function buildShareableCardUrl(config: CardConfig): string {
   const params = new URLSearchParams();
@@ -81,7 +119,10 @@ export function buildShareableCardUrl(config: CardConfig): string {
     params.set('motif', config.motif);
   }
   if (config.sealColor.toLowerCase() !== DEFAULT_CARD_CONFIG.sealColor) {
-    params.set('seal', config.sealColor);
+    params.set('seal', config.sealColor.replace(/^#/, ''));
+  }
+  if (config.unlockedMask > 0) {
+    params.set('m', (config.unlockedMask & ALL_MOMENTS_MASK).toString(16));
   }
 
   const query = params.toString();
@@ -101,8 +142,16 @@ export function exportCardAsPng(
   canvas.height = 780;
   paintFn(canvas, config);
 
+  const slug = config.recipient.trim()
+    ? `winterlight-card-for-${config.recipient
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'friend'}.png`
+    : 'winterlight-christmas-card.png';
+
   const link = document.createElement('a');
-  link.download = 'winterlight-christmas-card.png';
+  link.download = slug;
   link.href = canvas.toDataURL('image/png');
   document.body.appendChild(link);
   link.click();

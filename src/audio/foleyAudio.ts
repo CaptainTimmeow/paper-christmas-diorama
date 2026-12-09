@@ -1,6 +1,6 @@
 /**
  * Acoustic Web Audio engine backed exclusively by verified CC0 / CC-BY stems
- * bundled under ./assets/audio/.
+ * bundled under ./assets/audio/ — warm-filtered cleanly with zero synthesized oscillator beeps.
  */
 export class FoleyAudio {
   private ctx: AudioContext | null = null;
@@ -108,7 +108,12 @@ export class FoleyAudio {
     this.bgmGain.gain.setTargetAtTime(0.26, now, 0.35);
   }
 
-  private playStem(key: 'switch' | 'page' | 'press', gainScale = 0.7): void {
+  private playStem(
+    key: 'switch' | 'page' | 'press',
+    gainScale = 0.65,
+    playbackRate = 1.0,
+    lowpassHz = 11000,
+  ): void {
     if (!this.enabled) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
@@ -120,30 +125,51 @@ export class FoleyAudio {
 
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    src.playbackRate.value = playbackRate;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = lowpassHz;
+
     const g = ctx.createGain();
     g.gain.value = gainScale;
-    src.connect(g);
+
+    src.connect(filter);
+    filter.connect(g);
     g.connect(this.sfxGain);
     src.start();
   }
 
   public playSwitchClick(weight = 1.0): void {
-    this.playStem('switch', Math.min(0.85, 0.55 * weight));
+    this.playStem('switch', Math.min(0.82, 0.54 * weight), 0.96 + weight * 0.06, 9000);
   }
 
-  public playPaperRustle(_duration = 0.22): void {
-    this.playStem('page', 0.65);
+  public playPaperRustle(rate = 1.0): void {
+    this.playStem('page', 0.62, rate, 7500);
+  }
+
+  public playHingeUnfold(): void {
+    this.playStem('page', 0.68, 0.88, 6200);
   }
 
   public playLetterpressCycle(): void {
-    this.playStem('press', 0.72);
+    this.playStem('press', 0.72, 1.0, 9500);
+  }
+
+  public playPlatenSlam(): void {
+    this.playStem('press', 0.84, 0.88, 7800);
   }
 
   public playWaxStamp(): void {
-    this.playStem('page', 0.52);
+    this.playStem('page', 0.54, 1.14, 6800);
   }
 
   public playSnowShake(): void {
-    this.playStem('page', 0.44);
+    this.playStem('page', 0.46, 1.22, 8500);
+  }
+
+  public playCuriositySpark(): void {
+    this.playStem('switch', 0.5, 1.18, 9200);
+    this.playStem('page', 0.42, 1.12, 7400);
   }
 }

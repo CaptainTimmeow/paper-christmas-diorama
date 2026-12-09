@@ -1,17 +1,23 @@
 import { MOMENTS } from '../camera/commercialDirector';
 import {
+  ALL_MOMENTS_MASK,
+  DEFAULT_CARD_CONFIG,
   SEAL_COLOR_PRESETS,
   type CardConfig,
   type CardMotif,
 } from '../state/cardCustomization';
+import { CURIOSITIES, type CuriosityId } from '../state/curiosities';
 import { parseCreditsMarkdown } from './colophonParser';
 import creditsMarkdown from '../../CREDITS.md?raw';
 
 export interface EditorialUICallbacks {
   onSelectMoment: (index: number) => void;
+  onSelectCuriosity: (id: CuriosityId) => void;
+  onOpenSendCard: () => void;
   onReturnWide: () => void;
+  onSkipOpening: () => void;
   onSkipToFinale: () => void;
-  onReplayFilm: () => void;
+  onReplayOpening: () => void;
   onToggleSound: () => boolean;
   onConfigChange: (next: CardConfig) => void;
   onPrintFromProof: (next: CardConfig) => void;
@@ -20,11 +26,18 @@ export interface EditorialUICallbacks {
 }
 
 export interface EditorialUIHandles {
-  discoverMoment: (index: number) => boolean;
+  discoverMoment: (index: number) => { wasNew: boolean; completedAll: boolean };
+  discoverCuriosity: (id: CuriosityId) => { wasNew: boolean; foundCount: number };
+  isCuriosityFound: (id: CuriosityId) => boolean;
+  getFoundCuriosityCount: () => number;
   getDiscoveredCount: () => number;
   getDiscoveredFlags: () => boolean[];
+  getUnlockedMask: () => number;
   setActiveMoment: (index: number | null) => void;
   showCaption: (text: string, autoFadeMs?: number) => void;
+  setPaperModeChrome: (onPaper: boolean) => void;
+  setSkipOpeningVisible: (visible: boolean) => void;
+  updatePostboxTagScreenPos: (visible: boolean, x?: number, y?: number) => void;
   setPaperTag: (visible: boolean, text?: string, x?: number, y?: number) => void;
   setProofOpen: (open: boolean) => void;
   setCardCtaVisible: (visible: boolean) => void;
@@ -34,6 +47,7 @@ export interface EditorialUIHandles {
   closeAnyPanel: () => boolean;
   isAnyPanelOpen: () => boolean;
   isProofOpen: () => boolean;
+  isCardCtaVisible: () => boolean;
   getConfig: () => CardConfig;
   setCollectorUnlocked: () => void;
 }
@@ -43,22 +57,27 @@ export function initEditorialUI(
   callbacks: EditorialUICallbacks,
 ): EditorialUIHandles {
   const config: CardConfig = { ...initialConfig };
-  const discoveredFlags = new Array<boolean>(MOMENTS.length).fill(false);
+  const discoveredFlags = MOMENTS.map((_, i) => ((config.unlockedMask >> i) & 1) === 1);
+  const foundCuriosities = new Set<CuriosityId>();
+  const foundCuriosityOrder: CuriosityId[] = [];
   let activeMomentIdx: number | null = null;
 
   const wordmarkBtn = document.getElementById('wordmark-btn') as HTMLButtonElement;
   const soundBtn = document.getElementById('sound-btn') as HTMLButtonElement;
   const indexBtn = document.getElementById('index-btn') as HTMLButtonElement;
   const colophonBtn = document.getElementById('colophon-btn') as HTMLButtonElement;
+  const skipOpeningBtn = document.getElementById('skip-opening-btn') as HTMLButtonElement;
   const inlineColophonBtn = document.getElementById('inline-colophon-btn') as HTMLButtonElement;
 
   const captionEl = document.getElementById('scene-caption')!;
+  const postboxSendTagBtn = document.getElementById('postbox-send-tag') as HTMLButtonElement;
   const paperTagEl = document.getElementById('paper-tag')!;
   const paperTagTextEl = document.getElementById('paper-tag-text')!;
 
   const proofOverlay = document.getElementById('bunny-proof-overlay')!;
   const proofTo = document.getElementById('proof-to') as HTMLInputElement;
   const proofMsg = document.getElementById('proof-msg') as HTMLInputElement;
+  const proofFrom = document.getElementById('proof-from') as HTMLInputElement;
   const proofChoiceBtns = Array.from(
     document.querySelectorAll<HTMLButtonElement>('.proof-choice'),
   );
@@ -70,11 +89,15 @@ export function initEditorialUI(
   const ctaSaveBtn = document.getElementById('cta-save-png') as HTMLButtonElement;
   const ctaShareBtn = document.getElementById('cta-share-link') as HTMLButtonElement;
   const ctaInscribeBtn = document.getElementById('cta-inscribe') as HTMLButtonElement;
+  const ctaReturnVillageBtn = document.getElementById('cta-return-village') as HTMLButtonElement;
 
   const indexPanel = document.getElementById('index-panel')!;
   const indexCloseBtn = document.getElementById('index-close') as HTMLButtonElement;
   const indexProgressEl = document.getElementById('index-progress')!;
   const indexListEl = document.getElementById('index-list')!;
+  const indexCuriositiesBlock = document.getElementById('index-curiosities-block')!;
+  const indexCuriositiesKicker = document.getElementById('index-curiosities-kicker')!;
+  const indexCuriositiesList = document.getElementById('index-curiosities-list')!;
   const indexFinaleBtn = document.getElementById('index-finale') as HTMLButtonElement;
   const indexReplayBtn = document.getElementById('index-replay') as HTMLButtonElement;
 
@@ -85,6 +108,16 @@ export function initEditorialUI(
   // Hydrate Proof Inputs
   proofTo.value = config.recipient;
   proofMsg.value = config.message;
+  proofFrom.value =
+    config.sender !== DEFAULT_CARD_CONFIG.sender ? config.sender : '';
+
+  const computeMask = () => {
+    let m = 0;
+    for (let i = 0; i < discoveredFlags.length; i++) {
+      if (discoveredFlags[i]) m |= 1 << i;
+    }
+    return m & ALL_MOMENTS_MASK;
+  };
 
   const syncProofMotifs = () => {
     for (const btn of proofChoiceBtns) {
@@ -126,11 +159,14 @@ export function initEditorialUI(
 
   const syncProofInputs = () => {
     config.recipient = proofTo.value.slice(0, 36);
-    config.message = proofMsg.value.slice(0, 110);
+    config.message = proofMsg.value.slice(0, 110) || DEFAULT_CARD_CONFIG.message;
+    config.sender =
+      proofFrom.value.trim().slice(0, 40) || DEFAULT_CARD_CONFIG.sender;
     callbacks.onConfigChange({ ...config });
   };
   proofTo.addEventListener('input', syncProofInputs);
   proofMsg.addEventListener('input', syncProofInputs);
+  proofFrom.addEventListener('input', syncProofInputs);
 
   proofCancelBtn.addEventListener('click', () => {
     proofOverlay.classList.remove('is-open');
@@ -143,11 +179,16 @@ export function initEditorialUI(
     callbacks.onPrintFromProof({ ...config });
   });
 
-  // Render Index Playbill Rows (I–XII)
+  postboxSendTagBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    callbacks.onOpenSendCard();
+  });
+
+  // Render Index Playbill Rows (Moments I–XII + Silent Curiosities block once >= 1 found!)
   const indexRowBtns: HTMLButtonElement[] = [];
   const renderIndexRows = () => {
     const count = discoveredFlags.filter(Boolean).length;
-    indexProgressEl.textContent = `I – XII · ${count} of 12 lights lit`;
+    indexProgressEl.textContent = `I – XII · ${count} of 12 unfolded`;
 
     if (indexRowBtns.length === 0) {
       for (const m of MOMENTS) {
@@ -155,7 +196,7 @@ export function initEditorialUI(
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'index-row-btn';
-        btn.innerHTML = `<span class="index-roman">${m.roman}</span><span><span class="index-title">${m.title}</span><span class="index-caption">${m.caption}</span></span>`;
+        btn.innerHTML = `<span class="index-roman">${m.roman}</span><span><span class="index-title">${m.title}</span><span class="index-caption">${m.unfoldNote}</span></span>`;
         btn.addEventListener('click', () => {
           callbacks.onSelectMoment(m.index);
           if (window.innerWidth < 820) {
@@ -173,7 +214,39 @@ export function initEditorialUI(
       btn.classList.toggle('is-active', activeMomentIdx === i);
     });
   };
+
+  const renderCuriositiesIndex = () => {
+    const n = foundCuriosityOrder.length;
+    if (n === 0) {
+      indexCuriositiesBlock.hidden = true;
+      return;
+    }
+    // Strictly "Curiosities · n found" with NO total shown beforehand!
+    indexCuriositiesBlock.hidden = false;
+    indexCuriositiesKicker.textContent = `Curiosities · ${n} found`;
+    indexCuriositiesList.innerHTML = '';
+
+    foundCuriosityOrder.forEach((cid, idx) => {
+      const spec = CURIOSITIES.find((c) => c.id === cid);
+      if (!spec) return;
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'index-row-btn is-found';
+      btn.innerHTML = `<span class="index-roman">${idx + 1}.</span><span><span class="index-title">${spec.title}</span><span class="index-caption">${spec.caption}</span></span>`;
+      btn.addEventListener('click', () => {
+        callbacks.onSelectCuriosity(cid);
+        if (window.innerWidth < 820) {
+          toggleIndex(false);
+        }
+      });
+      li.appendChild(btn);
+      indexCuriositiesList.appendChild(li);
+    });
+  };
+
   renderIndexRows();
+  renderCuriositiesIndex();
 
   // Populate Colophon dynamically from CREDITS.md
   const sections = parseCreditsMarkdown(creditsMarkdown);
@@ -192,7 +265,7 @@ export function initEditorialUI(
       p.appendChild(strong);
 
       if (entry.role) {
-        p.appendChild(document.createTextNode(` — ${entry.role}`));
+        p.appendChild(document.createTextNode(` · ${entry.role}`));
       }
 
       if (entry.license || entry.url || entry.note) {
@@ -219,7 +292,12 @@ export function initEditorialUI(
   }
 
   let captionTimer: number | null = null;
-  const showCaption = (text: string, autoFadeMs = 3800) => {
+  let lastCaptionText = '';
+  const showCaption = (text: string, autoFadeMs = 4000) => {
+    if (text === lastCaptionText && captionEl.classList.contains('is-visible') && autoFadeMs === 0) {
+      return;
+    }
+    lastCaptionText = text;
     captionEl.textContent = text;
     captionEl.classList.add('is-visible');
     if (captionTimer !== null) window.clearTimeout(captionTimer);
@@ -236,7 +314,6 @@ export function initEditorialUI(
     indexBtn.setAttribute('aria-expanded', String(next));
     if (next) {
       toggleColophon(false);
-      cardCtaStrip.classList.remove('is-visible');
     }
   };
 
@@ -246,7 +323,6 @@ export function initEditorialUI(
     colophonBtn.setAttribute('aria-expanded', String(next));
     if (next) {
       toggleIndex(false);
-      cardCtaStrip.classList.remove('is-visible');
     }
   };
 
@@ -254,6 +330,10 @@ export function initEditorialUI(
     toggleIndex(false);
     toggleColophon(false);
     callbacks.onReturnWide();
+  });
+
+  skipOpeningBtn.addEventListener('click', () => {
+    callbacks.onSkipOpening();
   });
 
   soundBtn.addEventListener('click', () => {
@@ -275,25 +355,56 @@ export function initEditorialUI(
 
   indexReplayBtn.addEventListener('click', () => {
     toggleIndex(false);
-    callbacks.onReplayFilm();
+    callbacks.onReplayOpening();
   });
 
   ctaSaveBtn.addEventListener('click', () => callbacks.onSavePng({ ...config }));
   ctaShareBtn.addEventListener('click', () => callbacks.onShareLink({ ...config }));
-  ctaInscribeBtn.addEventListener('click', () => callbacks.onSelectMoment(4));
+  ctaInscribeBtn.addEventListener('click', () => {
+    cardCtaStrip.classList.remove('is-visible');
+    callbacks.onOpenSendCard();
+  });
+  ctaReturnVillageBtn.addEventListener('click', () => {
+    cardCtaStrip.classList.remove('is-visible');
+    callbacks.onReturnWide();
+  });
 
   return {
-    discoverMoment(index: number): boolean {
-      if (index < 0 || index >= MOMENTS.length) return false;
+    discoverMoment(index: number) {
+      if (index < 0 || index >= MOMENTS.length) {
+        return { wasNew: false, completedAll: false };
+      }
       const wasNew = !discoveredFlags[index];
       discoveredFlags[index] = true;
+      config.unlockedMask = computeMask();
+      if (config.unlockedMask === ALL_MOMENTS_MASK) {
+        config.collectorSealUnlocked = true;
+      }
+      callbacks.onConfigChange({ ...config });
       renderIndexRows();
       const count = discoveredFlags.filter(Boolean).length;
-      if (wasNew && count === MOMENTS.length) {
-        showCaption('All twelve lights lit — the Master Printer Seal is struck.', 5200);
-        return true;
+      return {
+        wasNew,
+        completedAll: wasNew && count === MOMENTS.length,
+      };
+    },
+    discoverCuriosity(id: CuriosityId) {
+      const wasNew = !foundCuriosities.has(id);
+      if (wasNew) {
+        foundCuriosities.add(id);
+        foundCuriosityOrder.push(id);
+        renderCuriositiesIndex();
       }
-      return false;
+      return {
+        wasNew,
+        foundCount: foundCuriosityOrder.length,
+      };
+    },
+    isCuriosityFound(id: CuriosityId) {
+      return foundCuriosities.has(id);
+    },
+    getFoundCuriosityCount() {
+      return foundCuriosityOrder.length;
     },
     getDiscoveredCount() {
       return discoveredFlags.filter(Boolean).length;
@@ -301,29 +412,63 @@ export function initEditorialUI(
     getDiscoveredFlags() {
       return [...discoveredFlags];
     },
+    getUnlockedMask() {
+      return config.unlockedMask;
+    },
     setActiveMoment(index: number | null) {
       activeMomentIdx = index;
       renderIndexRows();
     },
     showCaption,
+    setPaperModeChrome(onPaper: boolean) {
+      for (const el of [wordmarkBtn, indexBtn, colophonBtn, skipOpeningBtn]) {
+        el.classList.toggle('is-on-paper', onPaper);
+      }
+      soundBtn.classList.toggle('is-on-paper', onPaper);
+      captionEl.classList.toggle('is-on-paper', onPaper);
+    },
+    setSkipOpeningVisible(visible: boolean) {
+      skipOpeningBtn.classList.toggle('is-hidden', !visible);
+    },
+    updatePostboxTagScreenPos(visible: boolean, x = 0, y = 0) {
+      const blocked =
+        indexPanel.classList.contains('is-open') ||
+        colophonPanel.classList.contains('is-open') ||
+        proofOverlay.classList.contains('is-open') ||
+        cardCtaStrip.classList.contains('is-visible');
+
+      if (!visible || blocked) {
+        postboxSendTagBtn.classList.remove('is-visible');
+        return;
+      }
+      const clampedX = Math.min(window.innerWidth - 135, Math.max(10, x + 6));
+      const clampedY = Math.min(window.innerHeight - 62, Math.max(46, y - 14));
+      postboxSendTagBtn.style.left = `${Math.round(clampedX)}px`;
+      postboxSendTagBtn.style.top = `${Math.round(clampedY)}px`;
+      postboxSendTagBtn.classList.add('is-visible');
+    },
     setPaperTag(visible: boolean, text = '', x = 0, y = 0) {
       if (!visible) {
         paperTagEl.classList.remove('is-visible');
         return;
       }
       paperTagTextEl.textContent = text;
-      paperTagEl.style.left = `${Math.min(window.innerWidth - 230, Math.max(12, x + 8))}px`;
-      paperTagEl.style.top = `${Math.max(12, y - 18)}px`;
+      paperTagEl.style.left = `${Math.min(window.innerWidth - 240, Math.max(12, x + 10))}px`;
+      paperTagEl.style.top = `${Math.max(12, y - 20)}px`;
       paperTagEl.classList.add('is-visible');
     },
     setProofOpen(open: boolean) {
       proofOverlay.classList.toggle('is-open', open);
       if (open) {
         captionEl.classList.remove('is-visible');
+        cardCtaStrip.classList.remove('is-visible');
       }
     },
     setCardCtaVisible(visible: boolean) {
       cardCtaStrip.classList.toggle('is-visible', visible);
+      if (visible) {
+        captionEl.classList.remove('is-visible');
+      }
     },
     setSoundActive(unmuted: boolean) {
       soundBtn.classList.toggle('is-unmuted', unmuted);
@@ -355,6 +500,9 @@ export function initEditorialUI(
     },
     isProofOpen() {
       return proofOverlay.classList.contains('is-open');
+    },
+    isCardCtaVisible() {
+      return cardCtaStrip.classList.contains('is-visible');
     },
     getConfig() {
       return { ...config };

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { OpeningLightBeat } from '../scene/lightingDirector';
 
 export type CameraPresetId =
   | 'wide'
@@ -22,6 +23,8 @@ export interface MomentSpec {
   hotspotId: string;
   title: string;
   caption: string;
+  unfoldNote: string;
+  proofPieceLabel: string;
   hint: string;
   pos: [number, number, number];
   lookAt: [number, number, number];
@@ -30,19 +33,68 @@ export interface MomentSpec {
   bokehScale: number;
 }
 
-export const WIDE_VIEW: {
-  pos: [number, number, number];
-  lookAt: [number, number, number];
+export const WIDE_VIEW = {
+  pos: [0.0, -0.25, 10.6] as [number, number, number],
+  lookAt: [0.0, -0.38, 0.25] as [number, number, number],
+  focusDistance: 10.4,
+  focalLength: 5.2,
+  bokehScale: 1.15,
+};
+
+/**
+ * Returns the dynamic wide-shot camera framing: starts intimate on the single printing shop
+ * (z ≈ 10.2) and smoothly breathes outward (to z ≈ 15.2) as the 12 village pieces unfold!
+ */
+export function getResponsiveFov(aspect: number): number {
+  if (aspect >= 0.95) return 38;
+  const t = Math.min(1, (0.95 - aspect) / 0.5);
+  return THREE.MathUtils.lerp(38, 50, t);
+}
+
+export function getDynamicWideView(
+  unlockedCount: number,
+  aspect: number,
+): {
+  pos: THREE.Vector3;
+  lookAt: THREE.Vector3;
   focusDistance: number;
   focalLength: number;
   bokehScale: number;
-} = {
-  pos: [0.0, -0.48, 8.2],
-  lookAt: [0.0, -0.22, -0.65],
-  focusDistance: 8.6,
-  focalLength: 4.8,
-  bokehScale: 1.4,
-};
+} {
+  const expand = Math.min(1, unlockedCount / 10);
+  let z = THREE.MathUtils.lerp(10.6, 18.2, expand);
+  let y = THREE.MathUtils.lerp(-0.22, 0.68, expand);
+  let lookY = THREE.MathUtils.lerp(-0.4, -0.2, expand);
+  const lookZ = THREE.MathUtils.lerp(0.2, 0.55, expand);
+
+  if (aspect < 1.35) {
+    // Compute exact horizontal frustum fit so all 5 buildings stay inside narrow portrait phones
+    const fovRad = THREE.MathUtils.degToRad(getResponsiveFov(aspect));
+    const halfTanH = Math.tan(fovRad * 0.5) * Math.max(0.42, aspect);
+    const targetHalfWidth = THREE.MathUtils.lerp(4.3, 9.48, expand);
+    const requiredDist = targetHalfWidth / Math.max(0.14, halfTanH);
+    z = Math.max(z, lookZ + requiredDist);
+    if (aspect < 0.85) {
+      // Portrait phone framing: eye-level camera tilted slightly toward sky & hills so the village
+      // sits in the golden lower-middle band instead of leaving half the screen empty snow
+      y = THREE.MathUtils.lerp(-0.35, -0.05, expand);
+      lookY = THREE.MathUtils.lerp(-0.18, 1.55, expand);
+    } else {
+      y = THREE.MathUtils.lerp(0.2, 1.15, expand);
+      lookY = THREE.MathUtils.lerp(-0.48, -0.25, expand);
+    }
+  }
+
+  const pos = new THREE.Vector3(0, y, z);
+  const lookAt = new THREE.Vector3(0, lookY, lookZ);
+  return {
+    pos,
+    lookAt,
+    focusDistance: pos.distanceTo(lookAt),
+    focalLength: THREE.MathUtils.lerp(4.6, 5.8, expand),
+    bokehScale: 0.95,
+  };
+}
 
 export const MOMENTS: MomentSpec[] = [
   {
@@ -52,12 +104,14 @@ export const MOMENTS: MomentSpec[] = [
     hotspotId: 'sideLamp',
     title: 'The Brass Sconce',
     caption: 'A single brass sconce wakes the red-brick lane.',
-    hint: 'Click the glowing brass sconce on the west brick wall.',
-    pos: [-5.36, -0.38, 1.56],
-    lookAt: [-3.22, -0.58, -0.78],
-    focusDistance: 3.3,
-    focalLength: 1.35,
-    bokehScale: 2.6,
+    unfoldNote: 'West cobble lane & Victorian gas lamps unfold.',
+    proofPieceLabel: 'Paper locked to registration pins',
+    hint: 'Click the brass sconce on the west brick wall.',
+    pos: [-6.1, -0.25, 3.6],
+    lookAt: [-4.1, -0.68, -0.35],
+    focusDistance: 4.4,
+    focalLength: 1.8,
+    bokehScale: 2.2,
   },
   {
     index: 1,
@@ -65,13 +119,15 @@ export const MOMENTS: MomentSpec[] = [
     id: 'postbox',
     hotspotId: 'postbox',
     title: 'The Royal Mail Pillar',
-    caption: 'A crimson postbox where a winter robin keeps watch.',
-    hint: 'Click the Royal Mail pillar box in the west snow.',
-    pos: [-3.45, -1.12, 4.35],
-    lookAt: [-4.08, -1.55, 1.18],
-    focusDistance: 3.25,
-    focalLength: 1.5,
-    bokehScale: 2.4,
+    caption: 'By the crimson postbox, your card order meets Bramble & Crumb Bakery.',
+    unfoldNote: 'Bramble & Crumb Bakery unfolds beside the workshop.',
+    proofPieceLabel: 'Recipient salutation set in display type',
+    hint: 'Click the Royal Mail pillar box carrying the Send a card tag.',
+    pos: [-4.6, -0.45, 5.8],
+    lookAt: [-4.5, -1.05, 0.45],
+    focusDistance: 5.9,
+    focalLength: 2.4,
+    bokehScale: 2.0,
   },
   {
     index: 2,
@@ -79,13 +135,15 @@ export const MOMENTS: MomentSpec[] = [
     id: 'santaPoster',
     hotspotId: 'santaPoster',
     title: 'The Holiday Gazette',
-    caption: 'Fresh broadsheets pasted beneath the brick cornice.',
-    hint: 'Click the Holiday Gazette poster to turn its edition.',
-    pos: [-5.10, -0.82, 0.55],
-    lookAt: [-3.27, -0.96, -0.78],
-    focusDistance: 2.26,
-    focalLength: 1.05,
-    bokehScale: 2.8,
+    caption: 'Fresh broadsheets turn as Alder & Co. Clockhouse rises down the lane.',
+    unfoldNote: 'Alder & Co. Bookbinders & Clockhouse unfolds.',
+    proofPieceLabel: 'Sepia key-plate rules rolled',
+    hint: 'Click the Holiday Gazette poster on the west brick wall.',
+    pos: [-5.65, -0.32, 6.35],
+    lookAt: [-5.65, -0.68, -0.15],
+    focusDistance: 6.5,
+    focalLength: 2.1,
+    bokehScale: 2.1,
   },
   {
     index: 3,
@@ -93,13 +151,15 @@ export const MOMENTS: MomentSpec[] = [
     id: 'leftDormer',
     hotspotId: 'leftDormer',
     title: 'The Attic Owl',
-    caption: 'Behind the west dormer mullions, a snowy owl keeps ledger.',
-    hint: 'Click the west arched attic window.',
-    pos: [-1.72, 1.12, 3.25],
-    lookAt: [-1.72, 1.15, 0.46],
-    focusDistance: 2.79,
-    focalLength: 1.25,
-    bokehScale: 2.6,
+    caption: 'Behind the west mullions, a snowy owl watches the sledging hills rise.',
+    unfoldNote: 'North sledging hills & tobogganers unfold.',
+    proofPieceLabel: "King's Road circular postmark cancelled",
+    hint: 'Click the west arched attic dormer window.',
+    pos: [-2.15, 1.05, 4.65],
+    lookAt: [-2.1, 0.85, -0.8],
+    focusDistance: 4.8,
+    focalLength: 2.0,
+    bokehScale: 2.1,
   },
   {
     index: 4,
@@ -107,27 +167,31 @@ export const MOMENTS: MomentSpec[] = [
     id: 'bunnyDesk',
     hotspotId: 'bunnyDesk',
     title: "The Scribe's Proof",
-    caption: 'At the oak desk, a bespectacled rabbit inscribes your card.',
+    caption: 'At the oak desk, the bespectacled rabbit inscribes your winter greeting.',
+    unfoldNote: 'West whispering birch & pine forest edge unfolds.',
+    proofPieceLabel: 'Italic holiday greeting composed',
     hint: 'Click the spectacles rabbit at his oak desk.',
-    pos: [-1.42, -1.08, 1.62],
-    lookAt: [-1.42, -1.32, -0.18],
-    focusDistance: 1.82,
-    focalLength: 0.95,
-    bokehScale: 2.8,
+    pos: [-1.42, -1.04, 1.85],
+    lookAt: [-1.42, -1.34, -0.22],
+    focusDistance: 2.1,
+    focalLength: 1.05,
+    bokehScale: 2.5,
   },
   {
     index: 5,
     roman: 'VI',
     id: 'bunnyLadder',
     hotspotId: 'bunnyLadder',
-    title: 'The Mezzanine Ladder',
-    caption: 'Twine-bound parcels hoisted toward the upper rafters.',
-    hint: 'Click the rabbit climbing the wooden stepladder.',
-    pos: [-1.08, -0.44, 1.15],
-    lookAt: [-1.08, -0.62, -0.92],
-    focusDistance: 2.08,
-    focalLength: 0.95,
-    bokehScale: 2.9,
+    title: 'The Type Cases & Ladder',
+    caption: 'Beside the California job cases, twine-bound parcels climb to the rafters.',
+    unfoldNote: 'East pine & silver birch woodland unfolds.',
+    proofPieceLabel: 'Double crimson & sepia border locked',
+    hint: 'Click the rabbit on the wooden stepladder.',
+    pos: [-1.35, -0.58, 1.75],
+    lookAt: [-1.45, -0.88, -0.98],
+    focusDistance: 2.75,
+    focalLength: 1.25,
+    bokehScale: 2.4,
   },
   {
     index: 6,
@@ -135,13 +199,15 @@ export const MOMENTS: MomentSpec[] = [
     id: 'pressBear',
     hotspotId: 'pressBear',
     title: 'The Cast-Iron Press',
-    caption: 'The printer bear cranks fresh impressions off the platen.',
-    hint: 'Click the bear tending the olive-green letterpress.',
-    pos: [0.18, -0.98, 1.74],
-    lookAt: [0.20, -1.14, -0.12],
-    focusDistance: 1.92,
-    focalLength: 0.95,
-    bokehScale: 2.9,
+    caption: 'On the platen bed, your live proof gains warm ink as the village train departs.',
+    unfoldNote: 'The Winterlight brass steam train loop unfolds.',
+    proofPieceLabel: 'Second-colour watercolour wash registered',
+    hint: 'Click the printer bear or the live proof on the press bed.',
+    pos: [0.38, -0.86, 1.92],
+    lookAt: [0.42, -1.24, -0.06],
+    focusDistance: 2.02,
+    focalLength: 1.05,
+    bokehScale: 2.5,
   },
   {
     index: 7,
@@ -149,13 +215,15 @@ export const MOMENTS: MomentSpec[] = [
     id: 'christmasTree',
     hotspotId: 'christmasTree',
     title: 'The Workshop Fir',
-    caption: 'Warm paper lanterns kindled along the central fir.',
-    hint: 'Click the Christmas tree standing behind the press.',
-    pos: [-0.04, -0.58, 3.65],
+    caption: 'Lanterns kindle on the central fir and across the village wreath kiosk.',
+    unfoldNote: 'Village festoon garlands & wreath kiosk unfold.',
+    proofPieceLabel: 'Central watercolour motif & personal ornament painted',
+    hint: 'Click the decorated fir tree inside the workshop.',
+    pos: [-0.04, -0.52, 3.85],
     lookAt: [-0.04, -0.78, -1.35],
-    focusDistance: 5.0,
+    focusDistance: 5.2,
     focalLength: 2.2,
-    bokehScale: 2.1,
+    bokehScale: 2.0,
   },
   {
     index: 8,
@@ -163,13 +231,15 @@ export const MOMENTS: MomentSpec[] = [
     id: 'rightCounter',
     hotspotId: 'rightCounter',
     title: "The Binder's Counter",
-    caption: 'Wrapped parcels stacked neat beside spools of ribbon.',
-    hint: 'Click the gift-wrapping counter on the east side.',
-    pos: [1.58, -1.14, 1.95],
-    lookAt: [1.68, -1.52, -0.36],
-    focusDistance: 2.34,
-    focalLength: 1.15,
-    bokehScale: 2.7,
+    caption: 'Deckle reams and ribbons stack neat beside Finch & Son Toymakers.',
+    unfoldNote: 'Finch & Son Toymakers unfolds to the east.',
+    proofPieceLabel: 'Antique gold corner stars struck',
+    hint: 'Click the east gift-wrapping counter inside the workshop.',
+    pos: [1.52, -0.82, 2.22],
+    lookAt: [1.92, -1.36, -0.58],
+    focusDistance: 2.85,
+    focalLength: 1.45,
+    bokehScale: 2.2,
   },
   {
     index: 9,
@@ -177,13 +247,15 @@ export const MOMENTS: MomentSpec[] = [
     id: 'rightDormer',
     hotspotId: 'rightDormer',
     title: 'The Dormer Cat',
-    caption: 'In the east attic window, the shop cat stirs from sleep.',
-    hint: 'Click the east arched attic window.',
-    pos: [1.72, 1.12, 3.25],
-    lookAt: [1.72, 1.15, 0.46],
-    focusDistance: 2.79,
-    focalLength: 1.25,
-    bokehScale: 2.6,
+    caption: 'In the east attic window, the shop cat wakes to the stone bell-cote.',
+    unfoldNote: "St. Jude's stone tea-house & bell-cote unfolds.",
+    proofPieceLabel: 'Penny holiday postage stamp affixed',
+    hint: 'Click the east arched attic dormer window.',
+    pos: [3.65, 0.88, 6.85],
+    lookAt: [4.55, 0.48, 0.25],
+    focusDistance: 6.7,
+    focalLength: 1.95,
+    bokehScale: 2.1,
   },
   {
     index: 10,
@@ -191,27 +263,31 @@ export const MOMENTS: MomentSpec[] = [
     id: 'snowman',
     hotspotId: 'snowman',
     title: 'The London Snowman',
-    caption: 'By the timber signpost, a broom-bearer greets the flurry.',
+    caption: 'By the timber signpost, skaters glide out onto the frozen village pond.',
+    unfoldNote: 'Frozen village skating pond & skaters unfold.',
+    proofPieceLabel: 'Embossed wax seal pressed',
     hint: 'Click the snowman standing in the east snowdrift.',
-    pos: [3.45, -1.12, 4.35],
-    lookAt: [4.06, -1.52, 1.08],
-    focusDistance: 3.35,
-    focalLength: 1.55,
-    bokehScale: 2.4,
+    pos: [4.35, -0.62, 6.85],
+    lookAt: [3.65, -1.65, 2.55],
+    focusDistance: 4.5,
+    focalLength: 1.95,
+    bokehScale: 2.0,
   },
   {
     index: 11,
     roman: 'XII',
     id: 'openCard',
-    hotspotId: 'snowEnvelope',
-    title: 'The Printed Greeting',
-    caption: 'Out on the snowbank, a wax-sealed envelope unfolds its card.',
-    hint: 'Click the wax-sealed envelope resting on the front snow.',
-    pos: [1.74, -0.74, 4.02],
-    lookAt: [1.72, -1.96, 2.30],
-    focusDistance: 2.08,
-    focalLength: 1.05,
-    bokehScale: 2.7,
+    hotspotId: 'pressProofFinale',
+    title: 'The Finale Impression',
+    caption: 'The iron platen slams down and your finished postcard flies from the press.',
+    unfoldNote: 'Stone footbridge & full village illumination unfold.',
+    proofPieceLabel: 'Master Printer colophon & final pull',
+    hint: 'Click the live proof on the press bed (or foreground easel) to pull the final card.',
+    pos: [0.42, -0.78, 2.65],
+    lookAt: [0.42, -1.16, 0.15],
+    focusDistance: 2.5,
+    focalLength: 1.25,
+    bokehScale: 2.3,
   },
 ];
 
@@ -240,169 +316,132 @@ export const PRESET_VIEWS: Record<
   openCard: MOMENTS[11],
 };
 
-export interface CameraTargetState {
-  position: THREE.Vector3;
-  lookAt: THREE.Vector3;
+// ===========================================================================
+// 18.0-SECOND POP-UP BOOK OPENING CHOREOGRAPHY (SKIPPABLE)
+// Order:
+//   0.0 - 2.2s : Blank cream cotton page
+//   2.2 - 4.8s : Sepia ink architectural sketch draws across the page
+//   4.8 - 7.4s : Watercolour washes bloom & page lowers into 3D space
+//   7.4 - 12.6s: Layers fold up on hinges in 4 waves:
+//                hills (7.4-8.8s) -> village (8.5-10.0s) -> workshop (9.6-11.3s) -> foreground (10.9-12.4s)
+//  12.6 - 15.2s: Lamps light one by one (dormers -> sconce -> lanterns -> interior)
+//  15.2 - 18.0s: Snowfall begins + Santa's sleigh glides across the moon + card order arrives!
+// ===========================================================================
+export const OPENING_DURATION = 18.0;
+
+export interface OpeningState {
+  cameraPos: THREE.Vector3;
+  cameraLookAt: THREE.Vector3;
   focusDistance: number;
   focalLength: number;
   bokehScale: number;
-  envelopeOpenAmount: number;
-  cardSlideAmount: number;
-  shotIndex: number;
+  pageOpacity: number;
+  inkReveal: number;
+  washReveal: number;
+  waveHills: number;
+  waveVillage: number;
+  waveWorkshop: number;
+  waveForeground: number;
+  snowOpacity: number;
+  sleighProgress: number; // -1 if hidden, 0..1 across moon
+  orderArrivalProgress: number; // 0..1 order envelope fluttering to postbox/press
+  caption: string;
+  lights: OpeningLightBeat;
 }
 
-interface CommercialShot {
-  start: number;
-  end: number;
-  posStart: [number, number, number];
-  posEnd: [number, number, number];
-  lookStart: [number, number, number];
-  lookEnd: [number, number, number];
-  focusDistance: number;
-  focalLength: number;
-  bokehScale: number;
-}
-
-export const COMMERCIAL_DURATION = 15.4;
-
-const SHOTS: CommercialShot[] = [
-  {
-    start: 0.0,
-    end: 1.8,
-    posStart: [0.0, -0.35, 8.2],
-    posEnd: [0.0, -0.38, 7.85],
-    lookStart: [0.0, -0.45, -0.6],
-    lookEnd: [0.0, -0.45, -0.6],
-    focusDistance: 8.4,
-    focalLength: 4.5,
-    bokehScale: 1.5,
-  },
-  {
-    start: 1.8,
-    end: 3.15,
-    posStart: [-5.55, -0.40, 1.75],
-    posEnd: [-5.32, -0.38, 1.54],
-    lookStart: [-3.22, -0.58, -0.78],
-    lookEnd: [-3.22, -0.58, -0.78],
-    focusDistance: 3.3,
-    focalLength: 1.35,
-    bokehScale: 2.8,
-  },
-  {
-    start: 3.15,
-    end: 4.55,
-    posStart: [-1.15, -0.46, 7.45],
-    posEnd: [-0.45, -0.44, 6.95],
-    lookStart: [0.0, -0.48, -0.65],
-    lookEnd: [0.0, -0.48, -0.65],
-    focusDistance: 7.5,
-    focalLength: 3.8,
-    bokehScale: 1.7,
-  },
-  {
-    start: 4.55,
-    end: 6.25,
-    posStart: [-1.52, -1.16, 1.68],
-    posEnd: [-1.42, -1.14, 1.48],
-    lookStart: [-1.42, -1.32, -0.22],
-    lookEnd: [-1.42, -1.32, -0.22],
-    focusDistance: 1.82,
-    focalLength: 0.92,
-    bokehScale: 3.1,
-  },
-  {
-    start: 6.25,
-    end: 7.85,
-    posStart: [-1.02, -0.52, 1.28],
-    posEnd: [-1.08, -0.44, 1.12],
-    lookStart: [-1.08, -0.66, -0.92],
-    lookEnd: [-1.08, -0.62, -0.92],
-    focusDistance: 2.08,
-    focalLength: 0.95,
-    bokehScale: 3.1,
-  },
-  {
-    start: 7.85,
-    end: 9.75,
-    posStart: [0.24, -1.04, 1.92],
-    posEnd: [0.18, -0.98, 1.74],
-    lookStart: [0.20, -1.18, -0.12],
-    lookEnd: [0.20, -1.14, -0.12],
-    focusDistance: 1.92,
-    focalLength: 0.95,
-    bokehScale: 3.0,
-  },
-  {
-    start: 9.75,
-    end: 12.25,
-    posStart: [0.0, -0.50, 7.25],
-    posEnd: [0.0, -0.48, 7.75],
-    lookStart: [0.0, -0.18, -0.65],
-    lookEnd: [0.0, -0.18, -0.65],
-    focusDistance: 8.1,
-    focalLength: 4.4,
-    bokehScale: 1.6,
-  },
-  {
-    start: 12.25,
-    end: 15.4,
-    posStart: [1.78, -0.78, 4.18],
-    posEnd: [1.74, -0.74, 4.02],
-    lookStart: [1.72, -2.04, 2.38],
-    lookEnd: [1.72, -1.96, 2.30],
-    focusDistance: 2.08,
-    focalLength: 1.05,
-    bokehScale: 2.9,
-  },
-];
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const u = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
+function smoothstep(e0: number, e1: number, x: number): number {
+  const u = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-5, e1 - e0)));
   return u * u * (3 - 2 * u);
 }
 
-export function evaluateCommercialShot(
-  t: number,
-  aspect: number,
-): CameraTargetState {
-  const clamped = Math.max(0, Math.min(COMMERCIAL_DURATION, t));
-  let shotIdx = SHOTS.length - 1;
-  for (let i = 0; i < SHOTS.length; i++) {
-    if (clamped < SHOTS[i].end) {
-      shotIdx = i;
-      break;
-    }
+/**
+ * Paper-hinge spring curve with gentle asymmetric cardstock overshoot (+3.5%)
+ * and crisp settle to 1.0 (Disney animation anticipation/overshoot/settle).
+ */
+export function evaluatePaperHingeFold(t: number, start: number, duration: number): number {
+  const u = (t - start) / Math.max(0.001, duration);
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  if (u < 0.76) {
+    const p = u / 0.76;
+    const ease = 1 - Math.pow(1 - p, 2.6);
+    return ease * 1.038;
   }
-  const shot = SHOTS[shotIdx];
-  const u = (clamped - shot.start) / Math.max(0.001, shot.end - shot.start);
-  const ease = u * u * (3 - 2 * u);
+  const s = (u - 0.76) / 0.24;
+  return 1.038 - 0.038 * (s * s * (3 - 2 * s));
+}
 
-  const pos = new THREE.Vector3(
-    THREE.MathUtils.lerp(shot.posStart[0], shot.posEnd[0], ease),
-    THREE.MathUtils.lerp(shot.posStart[1], shot.posEnd[1], ease),
-    THREE.MathUtils.lerp(shot.posStart[2], shot.posEnd[2], ease),
-  );
-  const lookAt = new THREE.Vector3(
-    THREE.MathUtils.lerp(shot.lookStart[0], shot.lookEnd[0], ease),
-    THREE.MathUtils.lerp(shot.lookStart[1], shot.lookEnd[1], ease),
-    THREE.MathUtils.lerp(shot.lookStart[2], shot.lookEnd[2], ease),
-  );
+export function evaluateOpeningState(
+  tRaw: number,
+  aspect: number,
+  targetUnlockedCount: number,
+): OpeningState {
+  const t = Math.max(0, Math.min(OPENING_DURATION, tRaw));
 
-  let focusDistance = shot.focusDistance;
-  if (aspect < 1.2 && (shotIdx === 0 || shotIdx === 2 || shotIdx === 6)) {
-    const pushBack = (1.2 / Math.max(0.55, aspect) - 1) * 4.2;
-    pos.z += pushBack;
-    focusDistance += pushBack;
+  // Camera starts looking straight down at the open cream folio page on the table,
+  // then tilts down & glides back into the wide winter theatre view as layers fold up!
+  const camLift = smoothstep(5.4, 11.4, t);
+  const wideEnd = getDynamicWideView(targetUnlockedCount, aspect);
+
+  const pageDist = aspect < 1.0 ? 13.2 : 9.4;
+  const startPos = new THREE.Vector3(0, pageDist * 0.82 - 2.35, pageDist * 0.62);
+  const startLook = new THREE.Vector3(0, -2.34, 0.65);
+
+  const cameraPos = startPos.clone().lerp(wideEnd.pos, camLift);
+  const cameraLookAt = startLook.clone().lerp(wideEnd.lookAt, camLift);
+
+  const inkReveal = smoothstep(2.0, 4.7, t);
+  const washReveal = smoothstep(4.7, 7.2, t);
+  const pageOpacity = 1 - smoothstep(7.2, 9.6, t);
+
+  const waveHills = evaluatePaperHingeFold(t, 7.3, 1.55);
+  const waveVillage = evaluatePaperHingeFold(t, 8.35, 1.55);
+  const waveWorkshop = evaluatePaperHingeFold(t, 9.45, 1.7);
+  const waveForeground = evaluatePaperHingeFold(t, 10.75, 1.55);
+
+  const lights: OpeningLightBeat = {
+    pageWashMix: smoothstep(5.8, 8.8, t),
+    dormersFactor: smoothstep(12.5, 12.85, t),
+    sconceFactor: smoothstep(13.25, 13.6, t),
+    lanternsFactor: smoothstep(13.95, 14.35, t),
+    workshopFactor: smoothstep(14.55, 15.05, t),
+    villageFactor: smoothstep(14.8, 15.4, t),
+  };
+
+  const snowOpacity = smoothstep(15.0, 16.0, t);
+  const sleighProgress = t >= 15.05 && t <= 17.85 ? (t - 15.05) / 2.8 : -1;
+  const orderArrivalProgress = smoothstep(15.6, 17.6, t);
+
+  let caption = 'A blank sheet of cold-press cotton paper.';
+  if (t >= 2.1 && t < 4.8) {
+    caption = 'Sepia ink sketches the printing house on King’s Road.';
+  } else if (t >= 4.8 && t < 7.4) {
+    caption = 'Winter watercolours wash across brick, slate, and pine.';
+  } else if (t >= 7.4 && t < 12.5) {
+    caption = 'Cardstock layers fold upward along their paper hinges.';
+  } else if (t >= 12.5 && t < 15.1) {
+    caption = 'One by one, the brass lamps kindle against the frost.';
+  } else if (t >= 15.1) {
+    caption = 'Snow drifts over the moon — and the first postcard order arrives.';
   }
 
   return {
-    position: pos,
-    lookAt,
-    focusDistance,
-    focalLength: shot.focalLength,
-    bokehScale: shot.bokehScale,
-    envelopeOpenAmount: smoothstep(12.5, 13.2, clamped),
-    cardSlideAmount: smoothstep(13.15, 14.2, clamped),
-    shotIndex: shotIdx,
+    cameraPos,
+    cameraLookAt,
+    focusDistance: cameraPos.distanceTo(cameraLookAt),
+    focalLength: THREE.MathUtils.lerp(4.2, wideEnd.focalLength, camLift),
+    bokehScale: THREE.MathUtils.lerp(0.5, wideEnd.bokehScale, camLift),
+    pageOpacity,
+    inkReveal,
+    washReveal,
+    waveHills,
+    waveVillage,
+    waveWorkshop,
+    waveForeground,
+    snowOpacity,
+    sleighProgress,
+    orderArrivalProgress,
+    caption,
+    lights,
   };
 }
