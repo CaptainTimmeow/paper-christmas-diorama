@@ -675,8 +675,25 @@ body.is-qa-instant *::after {
   padding: 0;
 }
 
-.index-curiosities-block[hidden] {
+.index-curiosities-block[hidden],
+#advent-btn[hidden],
+#advent-chrome-rule[hidden],
+#cta-write-back[hidden],
+#cta-write-back-dot[hidden] {
   display: none;
+}
+
+.index-row-btn.is-date-row {
+  grid-template-columns: 48px 1fr;
+}
+
+.index-reply-row {
+  border-bottom: 1px solid rgba(58, 33, 21, 0.12);
+  padding: 7px 2px;
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: 8px;
+  color: var(--ink);
 }
 
 .index-row-btn {
@@ -883,5 +900,11 @@ body.is-qa-instant *::after {
 
   .index-panel {
     padding: 18px 18px;
+  }
+}
+
+@media (max-width: 420px) {
+  #wordmark-btn {
+    display: none;
   }
 }

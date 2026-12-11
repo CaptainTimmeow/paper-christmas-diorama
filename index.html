@@ -56,6 +56,10 @@
           </svg>
         </button>
         <span class="chrome-rule" aria-hidden="true"></span>
+        <button id="advent-btn" type="button" class="chrome-link" hidden>
+          Advent
+        </button>
+        <span id="advent-chrome-rule" class="chrome-rule" aria-hidden="true" hidden></span>
         <button id="index-btn" type="button" class="chrome-link" aria-expanded="false">
           Index
         </button>
@@ -166,6 +170,8 @@
           <span class="cta-dot" aria-hidden="true">&middot;</span>
           <button id="cta-share-link" type="button" class="cta-link">Copy Share Link</button>
           <span class="cta-dot" aria-hidden="true">&middot;</span>
+          <button id="cta-write-back" type="button" class="cta-link" hidden>Write Back</button>
+          <span id="cta-write-back-dot" class="cta-dot" aria-hidden="true" hidden>&middot;</span>
           <button id="cta-inscribe" type="button" class="cta-link">Edit Card</button>
           <span class="cta-dot" aria-hidden="true">&middot;</span>
           <button id="cta-return-village" type="button" class="cta-link">View Village</button>
@@ -194,6 +200,16 @@
             <hr class="ink-rule" />
             <p id="index-curiosities-kicker" class="panel-kicker">Curiosities &middot; 1 found</p>
             <ul id="index-curiosities-list" class="index-curiosities-list"></ul>
+          </div>
+          <div id="index-advent-block" class="index-curiosities-block">
+            <hr class="ink-rule" />
+            <p id="index-advent-kicker" class="panel-kicker">Advent &middot; 0 of 25 opened</p>
+            <ul id="index-advent-list" class="index-curiosities-list"></ul>
+          </div>
+          <div id="index-replies-block" class="index-curiosities-block" hidden>
+            <hr class="ink-rule" />
+            <p id="index-replies-kicker" class="panel-kicker">Replies &middot; 0 windows lit</p>
+            <ul id="index-replies-list" class="index-curiosities-list"></ul>
           </div>
         </div>
         <hr class="ink-rule" />

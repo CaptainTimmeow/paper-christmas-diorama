@@ -1,8 +1,17 @@
-# Winterlight Printing Co. — v3 (“The World Builds Itself”)
+# Winterlight Printing Co. — v4 (“Advent & Replies”)
 
 An interactive 3D paper-cutout & watercolour pop-up winter village and letterpress workshop built with **Vite**, **TypeScript**, **Three.js**, and **WebGPU** (with automatic fallback to **WebGL**).
 
-## What’s in v3
+## What’s New in v4
+
+- **Live Date-Gated Advent Calendar (`src/state/advent.ts`, `src/scene/buildAdventCalendar.ts`, `src/scene/buildAdventAdditions.ts`)**
+  - A 25-door kiss-cut cream paper Advent calendar hangs on the workshop’s outer east brick wall (accessible via the top-right **Advent** navigation button), keyed to the visitor’s local clock from **1–25 December** (sealed before 1 December; all doors opened from 26 December through January; testable via `?day=1..25&hour=0..23`).
+  - Missed earlier days unfold automatically in a staggered cascade after the opening; today’s door gleams in gold and hinges open on click to unveil and hinge-unfold its permanent addition in the village — culminating in the three new Beatrix Potter watercolour characters (*badger lamplighter*, *field-mouse carollers*, and *Royal Mail mole postman*), an extra holly mail railcar on the train loop, **Christmas Eve** (`24 Dec, 18:00+`) chimney parcel drops from Santa’s sleigh, and **Christmas Day** (`25 Dec`) workshop gifts and postmark edition.
+- **Reply Links & Keepsake Lit Windows (`src/state/replies.ts`, `src/scene/buildReplyWindows.ts`)**
+  - Recipients opening a shared card link gain a **Write Back** action at the finale (`reply=1`), prefilling a reply order addressed to the original sender.
+  - When the sender opens a reply link, the pressed reply card lands first and then lights up one of **12 shop-street window panes** across Bramble & Crumb, Alder & Co., Finch & Son, and St. Jude’s with the replier’s initial and wax-seal dot (`localStorage`, no backend; while preserving the single-ornament rule on outgoing card links).
+
+## Core v3 Architecture
 
 - **18-Second Skippable Pop-Up Book Opening (`src/camera/commercialDirector.ts`, `src/scene/buildWorkshopPopUp.ts`)**
   - Begins on a blank cream cotton page, draws an architectural sepia-ink sketch, blooms into watercolour washes, folds up on paper hinges in four waves (distant hills, village lane, workshop, foreground courtyard), lights the dormer, sconce, and shop lamps one by one, and launches snowfall with a sleigh transit across the hanging moon.

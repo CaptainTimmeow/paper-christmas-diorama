@@ -11,6 +11,8 @@ export interface CardConfig {
   collectorSealUnlocked: boolean;
   unlockedMask: number;
   isSharedArrival: boolean;
+  isReply: boolean;
+  editionMark?: 'christmasDay';
 }
 
 export const DEFAULT_CARD_CONFIG: CardConfig = {
@@ -22,6 +24,7 @@ export const DEFAULT_CARD_CONFIG: CardConfig = {
   collectorSealUnlocked: false,
   unlockedMask: 0,
   isSharedArrival: false,
+  isReply: false,
 };
 
 export const SEAL_COLOR_PRESETS: Array<{ label: string; hex: string }> = [
@@ -86,8 +89,14 @@ export function loadCardConfigFromUrl(): CardConfig {
     unlockedMask = ALL_MOMENTS_MASK;
   }
 
+  const isReply = params.get('reply') === '1';
+
   const isSharedArrival =
-    params.has('to') || params.has('msg') || params.has('from') || params.has('m');
+    params.has('to') ||
+    params.has('msg') ||
+    params.has('from') ||
+    params.has('m') ||
+    isReply;
 
   return {
     recipient: clampText(params.get('to'), 36, DEFAULT_CARD_CONFIG.recipient),
@@ -98,6 +107,7 @@ export function loadCardConfigFromUrl(): CardConfig {
     collectorSealUnlocked: unlockedMask === ALL_MOMENTS_MASK,
     unlockedMask,
     isSharedArrival,
+    isReply,
   };
 }
 
@@ -120,6 +130,9 @@ export function buildShareableCardUrl(config: CardConfig): string {
   }
   if (config.sealColor.toLowerCase() !== DEFAULT_CARD_CONFIG.sealColor) {
     params.set('seal', config.sealColor.replace(/^#/, ''));
+  }
+  if (config.isReply) {
+    params.set('reply', '1');
   }
   if (config.unlockedMask > 0) {
     params.set('m', (config.unlockedMask & ALL_MOMENTS_MASK).toString(16));

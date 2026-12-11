@@ -3,6 +3,7 @@ import type { OpeningLightBeat } from '../scene/lightingDirector';
 
 export type CameraPresetId =
   | 'wide'
+  | 'advent'
   | 'sideLamp'
   | 'postbox'
   | 'santaPoster'
@@ -302,6 +303,13 @@ export const PRESET_VIEWS: Record<
   }
 > = {
   wide: WIDE_VIEW,
+  advent: {
+    pos: [5.55, -0.55, 2.15],
+    lookAt: [3.28, -0.95, -0.78],
+    focusDistance: 3.72,
+    focalLength: 2.0,
+    bokehScale: 2.0,
+  },
   sideLamp: MOMENTS[0],
   postbox: MOMENTS[1],
   santaPoster: MOMENTS[2],

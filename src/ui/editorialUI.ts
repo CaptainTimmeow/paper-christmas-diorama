@@ -7,13 +7,18 @@ import {
   type CardMotif,
 } from '../state/cardCustomization';
 import { CURIOSITIES, type CuriosityId } from '../state/curiosities';
+import { ADVENT_DAYS } from '../state/advent';
+import { MAX_WINDOW_SLOTS, type ReplyWindowRecord } from '../state/replies';
 import { parseCreditsMarkdown } from './colophonParser';
 import creditsMarkdown from '../../CREDITS.md?raw';
 
 export interface EditorialUICallbacks {
   onSelectMoment: (index: number) => void;
   onSelectCuriosity: (id: CuriosityId) => void;
+  onOpenAdventCalendar: () => void;
+  onSelectAdventDay: (day: number) => void;
   onOpenSendCard: () => void;
+  onWriteBack: () => void;
   onReturnWide: () => void;
   onSkipOpening: () => void;
   onSkipToFinale: () => void;
@@ -37,6 +42,12 @@ export interface EditorialUIHandles {
   showCaption: (text: string, autoFadeMs?: number) => void;
   setPaperModeChrome: (onPaper: boolean) => void;
   setSkipOpeningVisible: (visible: boolean) => void;
+  setAdventChromeVisible: (visible: boolean) => void;
+  renderAdventIndex: (openedDays: Set<number>, inSeason: boolean) => void;
+  renderRepliesIndex: (records: ReplyWindowRecord[]) => void;
+  prepareWriteBackForm: () => void;
+  clearReplyFlag: () => void;
+  setRuntimeEditionMark: (mark?: 'christmasDay') => void;
   updatePostboxTagScreenPos: (visible: boolean, x?: number, y?: number) => void;
   setPaperTag: (visible: boolean, text?: string, x?: number, y?: number) => void;
   setProofOpen: (open: boolean) => void;
@@ -64,6 +75,8 @@ export function initEditorialUI(
 
   const wordmarkBtn = document.getElementById('wordmark-btn') as HTMLButtonElement;
   const soundBtn = document.getElementById('sound-btn') as HTMLButtonElement;
+  const adventBtn = document.getElementById('advent-btn') as HTMLButtonElement;
+  const adventChromeRule = document.getElementById('advent-chrome-rule')!;
   const indexBtn = document.getElementById('index-btn') as HTMLButtonElement;
   const colophonBtn = document.getElementById('colophon-btn') as HTMLButtonElement;
   const skipOpeningBtn = document.getElementById('skip-opening-btn') as HTMLButtonElement;
@@ -88,6 +101,8 @@ export function initEditorialUI(
   const cardCtaStrip = document.getElementById('card-cta-strip')!;
   const ctaSaveBtn = document.getElementById('cta-save-png') as HTMLButtonElement;
   const ctaShareBtn = document.getElementById('cta-share-link') as HTMLButtonElement;
+  const ctaWriteBackBtn = document.getElementById('cta-write-back') as HTMLButtonElement;
+  const ctaWriteBackDot = document.getElementById('cta-write-back-dot')!;
   const ctaInscribeBtn = document.getElementById('cta-inscribe') as HTMLButtonElement;
   const ctaReturnVillageBtn = document.getElementById('cta-return-village') as HTMLButtonElement;
 
@@ -98,6 +113,11 @@ export function initEditorialUI(
   const indexCuriositiesBlock = document.getElementById('index-curiosities-block')!;
   const indexCuriositiesKicker = document.getElementById('index-curiosities-kicker')!;
   const indexCuriositiesList = document.getElementById('index-curiosities-list')!;
+  const indexAdventKicker = document.getElementById('index-advent-kicker')!;
+  const indexAdventList = document.getElementById('index-advent-list')!;
+  const indexRepliesBlock = document.getElementById('index-replies-block')!;
+  const indexRepliesKicker = document.getElementById('index-replies-kicker')!;
+  const indexRepliesList = document.getElementById('index-replies-list')!;
   const indexFinaleBtn = document.getElementById('index-finale') as HTMLButtonElement;
   const indexReplayBtn = document.getElementById('index-replay') as HTMLButtonElement;
 
@@ -343,6 +363,11 @@ export function initEditorialUI(
   });
 
   indexBtn.addEventListener('click', () => toggleIndex());
+  adventBtn.addEventListener('click', () => {
+    toggleIndex(false);
+    toggleColophon(false);
+    callbacks.onOpenAdventCalendar();
+  });
   indexCloseBtn.addEventListener('click', () => toggleIndex(false));
   colophonBtn.addEventListener('click', () => toggleColophon());
   colophonCloseBtn.addEventListener('click', () => toggleColophon(false));
@@ -360,6 +385,10 @@ export function initEditorialUI(
 
   ctaSaveBtn.addEventListener('click', () => callbacks.onSavePng({ ...config }));
   ctaShareBtn.addEventListener('click', () => callbacks.onShareLink({ ...config }));
+  ctaWriteBackBtn.addEventListener('click', () => {
+    cardCtaStrip.classList.remove('is-visible');
+    callbacks.onWriteBack();
+  });
   ctaInscribeBtn.addEventListener('click', () => {
     cardCtaStrip.classList.remove('is-visible');
     callbacks.onOpenSendCard();
@@ -421,7 +450,7 @@ export function initEditorialUI(
     },
     showCaption,
     setPaperModeChrome(onPaper: boolean) {
-      for (const el of [wordmarkBtn, indexBtn, colophonBtn, skipOpeningBtn]) {
+      for (const el of [wordmarkBtn, adventBtn, indexBtn, colophonBtn, skipOpeningBtn]) {
         el.classList.toggle('is-on-paper', onPaper);
       }
       soundBtn.classList.toggle('is-on-paper', onPaper);
@@ -429,6 +458,101 @@ export function initEditorialUI(
     },
     setSkipOpeningVisible(visible: boolean) {
       skipOpeningBtn.classList.toggle('is-hidden', !visible);
+    },
+    setAdventChromeVisible(visible: boolean) {
+      adventBtn.hidden = !visible;
+      adventChromeRule.hidden = !visible;
+    },
+    renderAdventIndex(openedDays: Set<number>, inSeason: boolean) {
+      const sorted = Array.from(openedDays)
+        .filter((d) => d >= 1 && d <= 25)
+        .sort((a, b) => a - b);
+      indexAdventKicker.textContent = inSeason
+        ? `Advent · ${sorted.length} of 25 opened`
+        : 'Advent · Opens 1 Dec';
+      indexAdventList.innerHTML = '';
+
+      for (const day of sorted) {
+        const spec = ADVENT_DAYS.find((d) => d.day === day);
+        if (!spec) continue;
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'index-row-btn is-date-row is-found';
+        btn.innerHTML = `<span class="index-roman">${day} Dec</span><span><span class="index-title">${spec.title}</span><span class="index-caption">${spec.caption}</span></span>`;
+        btn.addEventListener('click', () => {
+          callbacks.onSelectAdventDay(day);
+          if (window.innerWidth < 820) {
+            toggleIndex(false);
+          }
+        });
+        li.appendChild(btn);
+        indexAdventList.appendChild(li);
+      }
+    },
+    renderRepliesIndex(records: ReplyWindowRecord[]) {
+      const newest = records.slice(-MAX_WINDOW_SLOTS);
+      if (newest.length === 0) {
+        indexRepliesBlock.hidden = true;
+        return;
+      }
+      indexRepliesBlock.hidden = false;
+      const n = newest.length;
+      indexRepliesKicker.textContent =
+        n === 1 ? 'Replies · 1 window lit' : `Replies · ${n} windows lit`;
+      indexRepliesList.innerHTML = '';
+
+      for (const rec of [...newest].reverse()) {
+        const li = document.createElement('li');
+        li.className = 'index-reply-row';
+        const initialEl = document.createElement('span');
+        initialEl.className = 'index-roman';
+        initialEl.textContent = rec.initial;
+
+        const textWrap = document.createElement('span');
+        const titleEl = document.createElement('span');
+        titleEl.className = 'index-title';
+        titleEl.textContent = rec.name;
+        const capEl = document.createElement('span');
+        capEl.className = 'index-caption';
+        capEl.textContent = rec.receivedAt ? `Window lit · ${rec.receivedAt}` : 'Window lit';
+        textWrap.appendChild(titleEl);
+        textWrap.appendChild(capEl);
+
+        li.appendChild(initialEl);
+        li.appendChild(textWrap);
+        indexRepliesList.appendChild(li);
+      }
+    },
+    prepareWriteBackForm() {
+      const origRecipient = config.recipient.trim();
+      const origSender = config.sender.trim();
+      const nextTo =
+        origSender && origSender !== DEFAULT_CARD_CONFIG.sender ? origSender : '';
+      proofTo.value = nextTo;
+      proofFrom.value = origRecipient;
+      proofMsg.value = DEFAULT_CARD_CONFIG.message;
+      config.recipient = nextTo.slice(0, 36);
+      config.sender = origRecipient.slice(0, 40) || DEFAULT_CARD_CONFIG.sender;
+      config.message = DEFAULT_CARD_CONFIG.message;
+      config.isReply = true;
+      config.isSharedArrival = false;
+      callbacks.onConfigChange({ ...config });
+      proofOverlay.classList.add('is-open');
+      captionEl.classList.remove('is-visible');
+      cardCtaStrip.classList.remove('is-visible');
+    },
+    clearReplyFlag() {
+      if (config.isReply) {
+        config.isReply = false;
+        callbacks.onConfigChange({ ...config });
+      }
+    },
+    setRuntimeEditionMark(mark?: 'christmasDay') {
+      if (config.editionMark !== mark) {
+        config.editionMark = mark;
+        callbacks.onConfigChange({ ...config });
+      }
     },
     updatePostboxTagScreenPos(visible: boolean, x = 0, y = 0) {
       const blocked =
@@ -465,6 +589,10 @@ export function initEditorialUI(
       }
     },
     setCardCtaVisible(visible: boolean) {
+      const canWriteBack =
+        visible && config.isSharedArrival && config.recipient.trim().length > 0;
+      ctaWriteBackBtn.hidden = !canWriteBack;
+      ctaWriteBackDot.hidden = !canWriteBack;
       cardCtaStrip.classList.toggle('is-visible', visible);
       if (visible) {
         captionEl.classList.remove('is-visible');

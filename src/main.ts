@@ -33,6 +33,20 @@ import {
   exportCardAsPng,
   loadCardConfigFromUrl,
 } from './state/cardCustomization';
+import {
+  ADVENT_DAYS,
+  getAdventState,
+  isChristmasEveFlyoverActive,
+  loadOpenedAdventDays,
+  saveOpenedAdventDays,
+} from './state/advent';
+import {
+  appendReplyRecord,
+  buildSeededQaReplies,
+  loadStoredReplies,
+  MAX_WINDOW_SLOTS,
+  type ReplyWindowRecord,
+} from './state/replies';
 import { CURIOSITIES, type CuriosityId } from './state/curiosities';
 import { paintGreetingCardCanvas } from './textures/workshopArt';
 import { initEditorialUI } from './ui/editorialUI';
@@ -171,10 +185,16 @@ async function main() {
 
   const initialCardConfig = loadCardConfigFromUrl();
   const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.has('qa')) {
+  const qaDirective = urlParams.get('qa');
+  if (qaDirective) {
     document.body.classList.add('is-qa-instant');
   }
   const skipOpeningFromParam = urlParams.get('skip') === '1';
+
+  let adventState = getAdventState();
+  if (adventState.today === 25) {
+    initialCardConfig.editionMark = 'christmasDay';
+  }
 
   const workshop = await buildWorkshopPopUp(scene, initialCardConfig, isMobileTier);
   const bundle = await createRendererBundle(mount, scene, camera, isMobileTier);
@@ -208,6 +228,72 @@ async function main() {
       pieceUnfoldFactors[i] = 1;
     }
   }
+
+  // Advent calendar & daily additions state (days 1..25)
+  const storedAdvent = loadOpenedAdventDays();
+  const adventOpenedDays = new Set<number>(storedAdvent);
+  const adventDayElapsed = new Array<number>(26).fill(-999);
+  const adventDayFactors = new Array<number>(26).fill(0);
+  const pendingCascadeDays: number[] = [];
+
+  if (!qaDirective && adventState.inSeason) {
+    for (let d = 1; d < adventState.today; d++) {
+      if (storedAdvent.has(d)) {
+        adventDayElapsed[d] = 99;
+        adventDayFactors[d] = 1;
+        workshop.adventCalendar.setDoorOpen(d, true, false);
+        workshop.adventAdditions.setDayFactor(d, 1);
+      } else {
+        pendingCascadeDays.push(d);
+      }
+    }
+    if (storedAdvent.has(adventState.today)) {
+      adventDayElapsed[adventState.today] = 99;
+      adventDayFactors[adventState.today] = 1;
+      workshop.adventCalendar.setDoorOpen(adventState.today, true, false);
+      workshop.adventAdditions.setDayFactor(adventState.today, 1);
+    }
+  } else if (!qaDirective && !adventState.inSeason) {
+    for (const d of storedAdvent) {
+      adventDayElapsed[d] = 99;
+      adventDayFactors[d] = 1;
+      workshop.adventCalendar.setDoorOpen(d, true, false);
+      workshop.adventAdditions.setDayFactor(d, 1);
+    }
+  }
+
+  let cascadeQueue: number[] = [];
+  let cascadeTimer = 0;
+  let pendingDoorFocusTimer = -1;
+  let pendingDoorFocusDay: number | null = null;
+  let christmasEveTimer = isChristmasEveFlyoverActive(adventState) ? 34 : 0;
+  const eveDroppedChimneys = new Set<string>();
+
+  // Reply keepsake windows state
+  let storedReplies: ReplyWindowRecord[] = loadStoredReplies();
+  let pendingReplyArrival: {
+    from: string;
+    to: string;
+    msg: string;
+    sealColor: string;
+    motif: string;
+  } | null = initialCardConfig.isReply
+    ? {
+        from: initialCardConfig.sender,
+        to: initialCardConfig.recipient,
+        msg: initialCardConfig.message,
+        sealColor: initialCardConfig.sealColor,
+        motif: initialCardConfig.motif,
+      }
+    : null;
+  let pendingReplyWindowLight: {
+    from: string;
+    to: string;
+    msg: string;
+    sealColor: string;
+    motif: string;
+  } | null = null;
+  workshop.replyWindows.syncReplies(storedReplies);
 
   // Curiosity animation timers (all 18 start silent at 0)
   const curiosityTimers = Object.fromEntries(
@@ -273,6 +359,123 @@ async function main() {
   let useDirectFallbackRender = bundle.pipeline === null;
   let slowFrameStreak = 0;
 
+  const beginAdventCascadeIfNeeded = () => {
+    if (pendingCascadeDays.length > 0 && !qaDirective) {
+      cascadeQueue = pendingCascadeDays.splice(0, pendingCascadeDays.length);
+      cascadeTimer = 0.05;
+      const n = cascadeQueue.length;
+      const tail =
+        adventState.inSeason && !adventOpenedDays.has(adventState.today)
+          ? ' Today’s door waits on the east wall.'
+          : '';
+      ui.showCaption(
+        `${n} Advent ${n === 1 ? 'door' : 'doors'} opened while you were away.${tail}`,
+        5200,
+      );
+      return true;
+    }
+    return false;
+  };
+
+  const focusAdventAddition = (day: number, captionText?: string) => {
+    const spec = ADVENT_DAYS.find((d) => d.day === day);
+    if (!spec) return;
+    if (mode === 'opening') {
+      finishOpeningToExplore(true);
+    }
+    dismissFinaleCard();
+
+    const hostVisible =
+      spec.hostMoment === null || ui.getDiscoveredFlags()[spec.hostMoment];
+    if (!hostVisible && spec.hostMoment !== null) {
+      activePreset = 'advent';
+      mode = 'explore';
+      activeCuriosityFocusId = null;
+      customFocusView = null;
+      const hostTitle = MOMENTS[spec.hostMoment]?.title ?? 'the village';
+      ui.showCaption(
+        `${day} December opened · it appears when ${hostTitle} unfolds.`,
+        4600,
+      );
+      return;
+    }
+
+    mode = 'curiosityFocus';
+    activeCuriosityFocusId = null;
+    customFocusView = workshop.adventAdditions.getFocus(day);
+    targetOrbitAzimuth = 0;
+    targetOrbitElevation = 0;
+    targetZoomMultiplier = 1.0;
+
+    if (adventDayElapsed[day] < -10) {
+      adventDayElapsed[day] = 0;
+      foley.playHingeUnfold();
+    }
+    if (captionText) {
+      ui.showCaption(captionText, 4800);
+    } else {
+      ui.showCaption(`${day} December · ${spec.title}. ${spec.caption}`, 4600);
+    }
+  };
+
+  const handleAdventDoorClick = (day: number) => {
+    foley.unlock();
+    if (mode === 'opening') {
+      finishOpeningToExplore(true);
+    }
+
+    if (!adventState.inSeason) {
+      ui.showCaption('The Winterlight Advent calendar opens on 1 December.', 4200);
+      return;
+    }
+    if (day > adventState.today) {
+      ui.showCaption(`Opens on ${day} December.`, 3600);
+      return;
+    }
+    if (adventOpenedDays.has(day)) {
+      focusAdventAddition(day);
+      return;
+    }
+
+    // Today's unopened door
+    adventOpenedDays.add(day);
+    saveOpenedAdventDays(adventOpenedDays);
+    workshop.adventCalendar.setDoorOpen(day, true, true);
+    foley.playHingeUnfold();
+    ui.renderAdventIndex(adventOpenedDays, adventState.inSeason);
+
+    const spec = ADVENT_DAYS.find((d) => d.day === day);
+    if (spec && day === 25) {
+      ui.setRuntimeEditionMark('christmasDay');
+    }
+    pendingDoorFocusDay = day;
+    pendingDoorFocusTimer = 0.7;
+  };
+
+  const openAdventCalendarView = () => {
+    foley.unlock();
+    if (mode === 'opening') {
+      finishOpeningToExplore(true);
+    }
+    dismissFinaleCard();
+    mode = 'explore';
+    activeCuriosityFocusId = null;
+    customFocusView = null;
+    activePreset = 'advent';
+    targetOrbitAzimuth = 0;
+    targetOrbitElevation = 0;
+    targetZoomMultiplier = 1.0;
+    ui.setActiveMoment(null);
+    ui.setProofOpen(false);
+    if (!adventState.inSeason) {
+      ui.showCaption('The Winterlight Advent calendar opens on 1 December.', 4200);
+    } else if (!adventOpenedDays.has(adventState.today)) {
+      ui.showCaption(`Click door ${adventState.today} on the east wall to open today’s surprise.`, 4400);
+    } else {
+      ui.showCaption(`Winterlight Advent · ${adventOpenedDays.size} of 25 doors opened.`, 3800);
+    }
+  };
+
   const finishOpeningToExplore = (quiet = false) => {
     if (mode !== 'opening') return;
     mode = 'explore';
@@ -294,13 +497,31 @@ async function main() {
     scene.background = nightBgColor;
     ui.setPaperModeChrome(false);
     ui.setSkipOpeningVisible(false);
+    ui.setAdventChromeVisible(true);
 
     if (!quiet) {
+      if (pendingReplyArrival && !qaDirective) {
+        const rep = pendingReplyArrival;
+        pendingReplyArrival = null;
+        pendingReplyWindowLight = rep;
+        triggerFinalePressPull();
+        ui.showCaption(`A reply from ${rep.from}, struck on the Winterlight press.`, 4800);
+        return;
+      }
+
+      const cascaded = beginAdventCascadeIfNeeded();
+      if (cascaded) return;
+
       const cfg = ui.getConfig();
       if (cfg.isSharedArrival && cfg.recipient.trim()) {
         ui.showCaption(
           `A Winterlight dispatch for ${cfg.recipient.trim()} · spot your initial ornament on the shop arch.`,
           5400,
+        );
+      } else if (adventState.inSeason && !adventOpenedDays.has(adventState.today)) {
+        ui.showCaption(
+          `Today’s Advent door waits on the east wall · explore twelve moments to unfold the village.`,
+          5200,
         );
       } else {
         ui.showCaption(
@@ -381,6 +602,12 @@ async function main() {
     if (wasNew && pieceUnfoldElapsed[index] < 0) {
       pieceUnfoldElapsed[index] = 0;
       foley.playHingeUnfold();
+      // Unfold any already-opened Advent additions hosted on this moment piece 0.4s after the host
+      for (const spec of ADVENT_DAYS) {
+        if (spec.hostMoment === index && adventOpenedDays.has(spec.day) && adventDayElapsed[spec.day] < -10) {
+          adventDayElapsed[spec.day] = -0.4;
+        }
+      }
     }
 
     if (completedAll) {
@@ -414,6 +641,17 @@ async function main() {
     ui.setActiveMoment(null);
     ui.setProofOpen(false);
     if (!quiet) {
+      if (pendingReplyWindowLight) {
+        const pending = pendingReplyWindowLight;
+        pendingReplyWindowLight = null;
+        const { records, litSlotIndex } = appendReplyRecord(storedReplies, pending);
+        storedReplies = records;
+        workshop.replyWindows.syncReplies(storedReplies, litSlotIndex);
+        ui.renderRepliesIndex(storedReplies);
+        foley.playSwitchClick(1.15);
+        ui.showCaption(`${pending.from} wrote back · their window is lit on the lane.`, 5000);
+        return;
+      }
       const count = ui.getDiscoveredCount();
       ui.showCaption(`Winterlight Village · ${count} of 12 pieces unfolded.`, 3400);
     }
@@ -432,10 +670,14 @@ async function main() {
     prevOpenWorkshop = false;
     sleighFlightTimer = -1;
     ui.setSkipOpeningVisible(true);
+    ui.setAdventChromeVisible(false);
   };
 
-  const openSendCardOrder = () => {
+  const openSendCardOrder = (keepReplyMode = false) => {
     foley.unlock();
+    if (!keepReplyMode) {
+      ui.clearReplyFlag();
+    }
     if (mode === 'opening') {
       finishOpeningToExplore(true);
     }
@@ -446,6 +688,11 @@ async function main() {
     if (wasNew && pieceUnfoldElapsed[1] < 0) {
       pieceUnfoldElapsed[1] = 0;
       foley.playHingeUnfold();
+      for (const spec of ADVENT_DAYS) {
+        if (spec.hostMoment === 1 && adventOpenedDays.has(spec.day) && adventDayElapsed[spec.day] < -10) {
+          adventDayElapsed[spec.day] = -0.4;
+        }
+      }
     }
     mode = 'explore';
     activeCuriosityFocusId = null;
@@ -517,8 +764,27 @@ async function main() {
     onSelectCuriosity(id) {
       triggerCuriosity(id, undefined, true);
     },
+    onOpenAdventCalendar() {
+      openAdventCalendarView();
+    },
+    onSelectAdventDay(day) {
+      focusAdventAddition(day);
+    },
     onOpenSendCard() {
-      openSendCardOrder();
+      openSendCardOrder(false);
+    },
+    onWriteBack() {
+      foley.unlock();
+      if (pendingReplyWindowLight) {
+        const pending = pendingReplyWindowLight;
+        pendingReplyWindowLight = null;
+        const { records, litSlotIndex } = appendReplyRecord(storedReplies, pending);
+        storedReplies = records;
+        workshop.replyWindows.syncReplies(storedReplies, litSlotIndex);
+        ui.renderRepliesIndex(storedReplies);
+      }
+      openSendCardOrder(true);
+      ui.prepareWriteBackForm();
     },
     onReturnWide() {
       returnToWide(false);
@@ -577,8 +843,12 @@ async function main() {
     },
   });
 
+  ui.renderAdventIndex(adventOpenedDays, adventState.inSeason);
+  ui.renderRepliesIndex(storedReplies);
+
   if (skipOpeningFromParam) {
     ui.setSkipOpeningVisible(false);
+    ui.setAdventChromeVisible(true);
     ui.setPaperModeChrome(false);
     scene.background = nightBgColor;
     workshop.setOpeningVisuals({
@@ -603,19 +873,31 @@ async function main() {
     currentLookAt.copy(startWide.lookAt);
     camera.position.copy(currentCamPos);
     camera.lookAt(currentLookAt);
+
+    if (pendingReplyArrival && !qaDirective) {
+      const rep = pendingReplyArrival;
+      pendingReplyArrival = null;
+      pendingReplyWindowLight = rep;
+      triggerFinalePressPull();
+      ui.showCaption(`A reply from ${rep.from}, struck on the Winterlight press.`, 4800);
+    } else if (!qaDirective) {
+      beginAdventCascadeIfNeeded();
+    }
   } else {
     ui.setSkipOpeningVisible(true);
+    ui.setAdventChromeVisible(false);
     ui.setPaperModeChrome(true);
   }
 
   // =========================================================================
-  // RAYCASTING: MOMENTS (ALWAYS TAGGED) + CURIOSITIES (SILENT UNTIL FOUND!)
+  // RAYCASTING: ADVENT DOORS + MOMENTS + CURIOSITIES (SILENT UNTIL FOUND!)
   // =========================================================================
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
+  const doorHitObjects = workshop.adventCalendar.doorHitMeshes;
   const hotspotObjects = workshop.hotspots.map((h) => h.object);
   const curiosityObjects = workshop.curiosityTargets.map((c) => c.object);
-  const allInteractiveObjects = [...curiosityObjects, ...hotspotObjects];
+  const allInteractiveObjects = [...doorHitObjects, ...curiosityObjects, ...hotspotObjects];
 
   const findHotspotForHit = (hitObj: THREE.Object3D): HotspotEntry | null => {
     let cur: THREE.Object3D | null = hitObj;
@@ -805,13 +1087,27 @@ async function main() {
         .filter((c) => ui.isCuriosityFound(c.id))
         .map((c) => c.object);
       const hits = raycaster.intersectObjects(
-        [...foundCuriosityObjs, ...hotspotObjects],
+        [...doorHitObjects, ...foundCuriosityObjs, ...hotspotObjects],
         true,
       );
 
       let label: string | null = null;
       for (const h of hits) {
         if (!h.object.visible) continue;
+        const adventDay = h.object.userData.adventDay as number | undefined;
+        if (typeof adventDay === 'number') {
+          if (!adventState.inSeason) {
+            label = 'Opens 1 December';
+          } else if (adventDay > adventState.today) {
+            label = `Opens ${adventDay} December`;
+          } else if (adventOpenedDays.has(adventDay)) {
+            const spec = ADVENT_DAYS.find((d) => d.day === adventDay);
+            label = spec ? `Advent · ${spec.title}` : `Advent · ${adventDay} December`;
+          } else {
+            label = `Advent · ${adventDay} December`;
+          }
+          break;
+        }
         const cMatch = findCuriosityForHit(h.object);
         if (cMatch && ui.isCuriosityFound(cMatch.id)) {
           const spec = CURIOSITIES.find((s) => s.id === cMatch.id);
@@ -867,6 +1163,12 @@ async function main() {
           p = p.parent;
         }
         if (!visibleChain) continue;
+
+        const adventDay = hit.object.userData.adventDay as number | undefined;
+        if (typeof adventDay === 'number') {
+          handleAdventDoorClick(adventDay);
+          return;
+        }
 
         // Check specific curiosity target first (e.g. snowman top-hat or left pine squirrel)
         const cEntry = findCuriosityForHit(hit.object);
@@ -1163,6 +1465,48 @@ async function main() {
       }
     }
 
+    // Update Advent missed-days cascade stagger (0.18s intervals)
+    if (cascadeQueue.length > 0 && mode !== 'opening') {
+      cascadeTimer -= dt;
+      while (cascadeQueue.length > 0 && cascadeTimer <= 0) {
+        const nextDay = cascadeQueue.shift()!;
+        adventOpenedDays.add(nextDay);
+        saveOpenedAdventDays(adventOpenedDays);
+        workshop.adventCalendar.setDoorOpen(nextDay, true, true);
+        if (adventDayElapsed[nextDay] < -10) {
+          adventDayElapsed[nextDay] = 0;
+        }
+        ui.renderAdventIndex(adventOpenedDays, adventState.inSeason);
+        cascadeTimer += 0.18;
+      }
+    }
+
+    // Update pending Today's Door click -> smooth camera transition to addition after 0.7s
+    if (pendingDoorFocusTimer > 0) {
+      pendingDoorFocusTimer -= dt;
+      if (pendingDoorFocusTimer <= 0 && pendingDoorFocusDay !== null) {
+        const dayToFocus = pendingDoorFocusDay;
+        pendingDoorFocusDay = null;
+        focusAdventAddition(dayToFocus);
+      }
+    }
+
+    // Update 25 Advent daily additions hinge unfold
+    for (let d = 1; d <= 25; d++) {
+      if (adventDayElapsed[d] > -10) {
+        adventDayElapsed[d] += dt;
+        const factor =
+          adventDayElapsed[d] < 0
+            ? 0
+            : evaluatePaperHingeFold(adventDayElapsed[d], 0, 1.2);
+        adventDayFactors[d] = factor;
+        workshop.adventAdditions.setDayFactor(d, factor);
+      } else {
+        adventDayFactors[d] = 0;
+        workshop.adventAdditions.setDayFactor(d, 0);
+      }
+    }
+
     leftDormerFactor = THREE.MathUtils.lerp(
       leftDormerFactor,
       leftDormerOpen ? 1 : 0,
@@ -1297,6 +1641,15 @@ async function main() {
       const lightState = workshop.lighting.updateLights(animElapsed, null);
       workshopLitNow = lightState.workshopLit;
 
+      if (isChristmasEveFlyoverActive(adventState) && mode === 'explore' && sleighFlightTimer < 0 && !qaDirective) {
+        christmasEveTimer += dt;
+        if (christmasEveTimer >= 40) {
+          christmasEveTimer = 0;
+          sleighFlightTimer = 0;
+          eveDroppedChimneys.clear();
+        }
+      }
+
       if (sleighFlightTimer >= 0) {
         sleighFlightTimer += dt;
         const u = sleighFlightTimer / 5.2;
@@ -1312,6 +1665,32 @@ async function main() {
             -9.2,
           );
           workshop.santaSleigh.rotation.z = Math.cos(tStepped * Math.PI) * 0.14;
+
+          if (isChristmasEveFlyoverActive(adventState)) {
+            const flags = ui.getDiscoveredFlags();
+            const chimneys: Array<{
+              key: string;
+              top: [number, number, number];
+              hostMoment: number | null;
+            }> = [
+              { key: 'workshop', top: [-2.38, 2.08, -0.45], hostMoment: null },
+              { key: 'bakery', top: [-6.13, 1.45, -0.24], hostMoment: 1 },
+              { key: 'clockhouse', top: [-7.83, 1.65, 0.52], hostMoment: 2 },
+              { key: 'toymaker', top: [6.13, 1.48, -0.24], hostMoment: 8 },
+              { key: 'chapel', top: [7.37, 1.72, 0.52], hostMoment: 9 },
+            ];
+            for (const ch of chimneys) {
+              if (eveDroppedChimneys.has(ch.key)) continue;
+              if (ch.hostMoment !== null && !flags[ch.hostMoment]) continue;
+              if (Math.abs(workshop.santaSleigh.position.x - ch.top[0]) <= 0.35) {
+                eveDroppedChimneys.add(ch.key);
+                workshop.triggerChimneyParcelDrop(
+                  workshop.santaSleigh.position,
+                  new THREE.Vector3(...ch.top),
+                );
+              }
+            }
+          }
         }
       }
 
@@ -1331,6 +1710,9 @@ async function main() {
         }
         if (aspect < 1.0) {
           basePos.z += (1.0 / Math.max(0.45, aspect) - 1) * 1.85;
+          if (activeCuriosityFocusId === null && customFocusView.pos[2] < 0) {
+            basePos.z = Math.min(-0.35, basePos.z);
+          }
         }
         presetFocal = 1.8;
         presetBokeh = 2.0;
@@ -1345,7 +1727,13 @@ async function main() {
         basePos = new THREE.Vector3(...preset.pos);
         targetLook = new THREE.Vector3(...preset.lookAt);
         if (aspect < 1.0) {
-          basePos.z += (1.0 / Math.max(0.45, aspect) - 1) * 1.65;
+          if (activePreset === 'advent') {
+            const rayDir = basePos.clone().sub(targetLook);
+            const factor = 1 + (1.0 / Math.max(0.45, aspect) - 1) * 0.42;
+            basePos.copy(targetLook).addScaledVector(rayDir, factor);
+          } else {
+            basePos.z += (1.0 / Math.max(0.45, aspect) - 1) * 1.65;
+          }
         }
         presetFocal = preset.focalLength;
         presetBokeh = preset.bokehScale;
@@ -1463,7 +1851,7 @@ async function main() {
       }
     }
 
-    // Update Village & Workshop Curiosity Animations (every frame for smooth 60fps curves!)
+    // Update Village, Workshop Curiosities, Advent & Reply Window Glows
     workshop.village.updateVillageAnimations(
       animElapsed,
       dt,
@@ -1471,6 +1859,9 @@ async function main() {
       frozenCuriosityForQA,
     );
     workshop.updateWorkshopCuriosities(animElapsed, curiosityTimers);
+    workshop.adventCalendar.update(animElapsed, dt);
+    workshop.adventAdditions.update(animElapsed, dt, adventOpenedDays);
+    workshop.replyWindows.update(animElapsed, dt);
 
     // Update Persistent "Send a card" Tag on the Postbox from second one!
     workshop.root.updateMatrixWorld(true);
@@ -1798,7 +2189,6 @@ async function main() {
   // =========================================================================
   // URL-DRIVEN QA DIRECTIVE RUNNER (enables deterministic browser QA with zero page.evaluate!)
   // =========================================================================
-  const qaDirective = urlParams.get('qa');
   const qaReportEl = document.getElementById('qa-dom-report');
   if (qaDirective && qaReportEl) {
     const qaApi = (window as unknown as { __winterlightQA: Record<string, (...args: unknown[]) => unknown> }).__winterlightQA;
@@ -1807,11 +2197,44 @@ async function main() {
     const showVisibleReport =
       qaDirective === 'report_wide0' ||
       qaDirective === 'report_wide12' ||
-      qaDirective === 'fps_throttled';
-    if (showVisibleReport) {
+      qaDirective === 'fps_throttled' ||
+      qaDirective === 'advent_wide';
+    if (showVisibleReport && urlParams.get('show_report') !== '0') {
       qaReportEl.removeAttribute('hidden');
       qaReportEl.classList.add('is-qa-visible');
     }
+
+    const applyAdventDaysUpTo = (targetDay: number, hourOverride?: number) => {
+      adventState = {
+        inSeason: targetDay > 0,
+        today: Math.min(25, Math.max(0, targetDay)),
+        hour: hourOverride ?? adventState.hour,
+      };
+      workshop.adventCalendar.setTodayHighlight(adventState.today);
+      workshop.adventCalendar.setOutOfSeason(!adventState.inSeason);
+      adventOpenedDays.clear();
+      for (let d = 1; d <= 25; d++) {
+        const opened = adventState.inSeason && d <= adventState.today;
+        if (opened) {
+          adventOpenedDays.add(d);
+          adventDayElapsed[d] = 99;
+          adventDayFactors[d] = 1;
+          workshop.adventCalendar.setDoorOpen(d, true, false);
+          workshop.adventAdditions.setDayFactor(d, 1);
+        } else {
+          adventDayElapsed[d] = -999;
+          adventDayFactors[d] = 0;
+          workshop.adventCalendar.setDoorOpen(d, false, false);
+          workshop.adventAdditions.setDayFactor(d, 0);
+        }
+      }
+      if (adventState.today === 25) {
+        ui.setRuntimeEditionMark('christmasDay');
+      } else {
+        ui.setRuntimeEditionMark(undefined);
+      }
+      ui.renderAdventIndex(adventOpenedDays, adventState.inSeason);
+    };
 
     const publishReport = (extra: Record<string, unknown> = {}) => {
       const groundAudit = qaApi.auditGroundAndBounds();
@@ -1826,6 +2249,8 @@ async function main() {
         postboxTagText: postboxTag?.textContent?.trim() ?? '',
         curiositiesHiddenInDom: indexBlock?.hidden ?? true,
         curiositiesKickerText: indexKicker?.textContent?.trim() ?? '',
+        advent: { today: adventState.today, opened: adventOpenedDays.size },
+        repliesLit: Math.min(MAX_WINDOW_SLOTS, storedReplies.length),
         groundAudit,
         ...extra,
       };
@@ -1865,7 +2290,6 @@ async function main() {
     } else if (qaDirective.startsWith('moment_')) {
       const idx = parseInt(qaDirective.slice('moment_'.length), 10);
       if (!Number.isNaN(idx) && idx >= 0 && idx < 12) {
-        // Unlock moments 0..idx progressively so live press-bed proof shows piece accumulation!
         finishOpeningToExplore(true);
         const input = document.getElementById('proof-to') as HTMLInputElement | null;
         if (input && recipientParam) {
@@ -1886,12 +2310,94 @@ async function main() {
       qaApi.unlockAllMoments(recipientParam);
       qaApi.poseCuriosityMidAnimation(cid);
       publishReport({ curiosityId: cid });
+    } else if (qaDirective === 'advent_cal') {
+      qaApi.unlockAllMoments(recipientParam);
+      const dayNum = parseInt(urlParams.get('day') ?? String(adventState.today), 10);
+      applyAdventDaysUpTo(Number.isNaN(dayNum) ? 11 : dayNum);
+      if (adventState.today > 0 && !urlParams.has('keep_today_open')) {
+        adventOpenedDays.delete(adventState.today);
+        workshop.adventCalendar.setDoorOpen(adventState.today, false, false);
+        ui.renderAdventIndex(adventOpenedDays, adventState.inSeason);
+      }
+      openAdventCalendarView();
+      const aspect = Math.max(0.45, mount.clientWidth / Math.max(1, mount.clientHeight));
+      const calPreset = PRESET_VIEWS.advent;
+      currentLookAt.set(...calPreset.lookAt);
+      currentCamPos.set(...calPreset.pos);
+      if (aspect < 1.0) {
+        const rayDir = currentCamPos.clone().sub(currentLookAt);
+        const factor = 1 + (1.0 / Math.max(0.45, aspect) - 1) * 0.42;
+        currentCamPos.copy(currentLookAt).addScaledVector(rayDir, factor);
+      }
+      stepFrame(0.016);
+      publishReport();
+    } else if (qaDirective === 'advent_wide') {
+      qaApi.unlockAllMoments(recipientParam);
+      const dayNum = parseInt(urlParams.get('day') ?? '25', 10);
+      applyAdventDaysUpTo(Number.isNaN(dayNum) ? 25 : dayNum);
+      workshop.village.setTrainPhase(0.11);
+      qaApi.focusWideImmediate();
+      publishReport();
+    } else if (qaDirective.startsWith('advent_day_')) {
+      const dayNum = parseInt(qaDirective.slice('advent_day_'.length), 10);
+      const targetDay = Number.isNaN(dayNum) ? 1 : Math.min(25, Math.max(1, dayNum));
+      qaApi.unlockAllMoments(recipientParam);
+      applyAdventDaysUpTo(targetDay);
+      if (targetDay === 14) {
+        workshop.village.setTrainPhase(0.13);
+      }
+      focusAdventAddition(targetDay);
+      const aspect = Math.max(0.45, mount.clientWidth / Math.max(1, mount.clientHeight));
+      const fv = workshop.adventAdditions.getFocus(targetDay);
+      currentCamPos.set(...fv.pos);
+      if (aspect < 1.0) {
+        currentCamPos.z += (1.0 / Math.max(0.45, aspect) - 1) * 1.65;
+        if (fv.pos[2] < 0) {
+          currentCamPos.z = Math.min(-0.35, currentCamPos.z);
+        }
+      }
+      currentLookAt.set(...fv.lookAt);
+      stepFrame(0.016);
+      publishReport({ adventDayFocused: targetDay });
+    } else if (qaDirective === 'advent_eve') {
+      qaApi.unlockAllMoments(recipientParam);
+      applyAdventDaysUpTo(24, 21);
+      qaApi.focusWideImmediate();
+      sleighFlightTimer = 2.08;
+      workshop.triggerChimneyParcelDrop(
+        new THREE.Vector3(-2.38, 4.15, -9.2),
+        new THREE.Vector3(-2.38, 2.08, -0.45),
+      );
+      stepFrame(0.25);
+      publishReport();
+    } else if (qaDirective === 'reply_arrival') {
+      qaApi.unlockAllMoments(urlParams.get('to') || 'Tim');
+      triggerFinalePressPull();
+      finaleSequenceTimer = 2.4;
+      stepFrame(0.05);
+      ui.showCaption(
+        `A reply from ${initialCardConfig.sender}, struck on the Winterlight press.`,
+        0,
+      );
+      publishReport();
+    } else if (qaDirective.startsWith('replies_')) {
+      const cnt = parseInt(qaDirective.slice('replies_'.length), 10);
+      qaApi.unlockAllMoments(recipientParam);
+      storedReplies = buildSeededQaReplies(Number.isNaN(cnt) ? 0 : cnt);
+      workshop.replyWindows.syncReplies(storedReplies);
+      ui.renderRepliesIndex(storedReplies);
+      qaApi.focusWideImmediate();
+      publishReport();
     } else if (qaDirective === 'index0') {
       qaApi.focusWideImmediate();
       ui.toggleIndex(true);
       publishReport();
     } else if (qaDirective === 'index18') {
       qaApi.unlockAllMoments(recipientParam);
+      applyAdventDaysUpTo(11);
+      storedReplies = buildSeededQaReplies(5);
+      workshop.replyWindows.syncReplies(storedReplies);
+      ui.renderRepliesIndex(storedReplies);
       for (const c of CURIOSITIES) {
         ui.discoverCuriosity(c.id);
       }
@@ -1900,6 +2406,9 @@ async function main() {
       publishReport();
     } else if (qaDirective === 'fps_throttled') {
       qaApi.unlockAllMoments(recipientParam);
+      applyAdventDaysUpTo(25);
+      storedReplies = buildSeededQaReplies(12);
+      workshop.replyWindows.syncReplies(storedReplies);
       qaApi.focusWideImmediate();
       simulatedCpuThrottleFactor = 4;
       void (qaApi.measureFps(1600) as Promise<{ fps: number; frames: number; avgMs: number }>).then(

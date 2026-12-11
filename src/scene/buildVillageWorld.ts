@@ -11,6 +11,7 @@ import {
   drawTobogganSledgerCanvas,
   drawWinterBirchCanvas,
 } from '../textures/villageArt';
+import { drawHollyWreathCanvas } from '../textures/adventArt';
 import { drawOuterPineTreeCanvas } from '../textures/workshopArt';
 import {
   getSnowSurfaceY,
@@ -25,11 +26,34 @@ export interface CuriosityTarget {
   object: THREE.Object3D;
 }
 
+export interface BuildingHostHandle {
+  group: THREE.Group;
+  width: number;
+  height: number;
+  momentIndex: number;
+  pivot: THREE.Group;
+}
+
+export interface AdventHostsHandle {
+  bakery: BuildingHostHandle;
+  clockhouse: BuildingHostHandle;
+  toymaker: BuildingHostHandle;
+  chapel: BuildingHostHandle;
+  kioskPivot: THREE.Group;
+  pondPivot: THREE.Group;
+  hillsHinge: THREE.Group;
+  hillsMomentGroup: THREE.Group;
+  foxMomentGroup: THREE.Group;
+  foxImg: HTMLImageElement;
+}
+
 export interface VillageWorldHandles {
   horizonHillsHinge: THREE.Group;
   streetKerbsHinge: THREE.Group;
   momentPieces: THREE.Group[]; // length 12 (Moments I..XII)
   curiosityTargets: CuriosityTarget[];
+  adventHosts: AdventHostsHandle;
+  setExtraMailCarVisible: (visible: boolean) => void;
   setPieceUnfold: (momentIndex: number, factor: number) => void;
   setHorizonFold: (factor: number) => void;
   setStreetKerbsFold: (factor: number) => void;
@@ -415,6 +439,7 @@ export async function buildVillageWorld(
 
   // --- PIECE 1 (Moment II): Bramble & Crumb Bakery + Baker's Peel Curiosity ---
   let bakeryPeelMesh: THREE.Object3D;
+  let bakeryHost!: BuildingHostHandle;
   {
     const bx = -5.48;
     const bz = -0.24;
@@ -424,6 +449,7 @@ export async function buildVillageWorld(
     const bakery = buildPopUpBuilding(bakeryImg, 3.82, '#b86c4d', '#334055');
     bakery.group.position.y = -0.008;
     pivot.add(bakery.group);
+    bakeryHost = { group: bakery.group, width: bakery.width, height: bakery.height, momentIndex: 1, pivot };
 
     const dressings = groundSys.createContactDressings({
       width: bakery.width,
@@ -464,6 +490,7 @@ export async function buildVillageWorld(
   let clockMinuteHand: THREE.Mesh;
   let clockHourHand: THREE.Mesh;
   let clockBirdMesh: THREE.Object3D;
+  let clockhouseHost!: BuildingHostHandle;
   {
     const cx = -8.18;
     const cz = 0.52;
@@ -473,6 +500,7 @@ export async function buildVillageWorld(
     const clockhouse = buildPopUpBuilding(bookbinderImg, 4.02, '#7a947b', '#364454');
     clockhouse.group.position.y = -0.008;
     pivot.add(clockhouse.group);
+    clockhouseHost = { group: clockhouse.group, width: clockhouse.width, height: clockhouse.height, momentIndex: 2, pivot };
 
     // Live 3D brass clock hands centered on the gable dial (y ≈ 72.5% of building height)
     const dialHub = new THREE.Group();
@@ -712,6 +740,7 @@ export async function buildVillageWorld(
   // --- PIECE 6 (Moment VII): The Winterlight Village Train Loop + Brass Steam Express ---
   const trainCars: THREE.Group[] = [];
   const trainSteamPuffs: THREE.Mesh[] = [];
+  let extraMailCar!: THREE.Group;
   let trainPhase = 0;
   {
     const trackGroup = momentPieces[6];
@@ -876,15 +905,50 @@ export async function buildVillageWorld(
     locoHit.position.y = 0.24;
     loco.add(locoHit);
     curiosityTargets.push({ id: 'steamTrainWhistle', object: locoHit });
+
+    // Car 3 (Day 14 Advent Addition): Holly-decked Holiday Mail Coach
+    extraMailCar = new THREE.Group();
+    const mBase = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.045, 0.22), ironMat);
+    mBase.position.y = 0.08;
+    extraMailCar.add(mBase);
+    const mBody = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.22, 0.21), pineMat);
+    mBody.position.y = 0.21;
+    mBody.castShadow = true;
+    extraMailCar.add(mBody);
+    const mWindows = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.095, 0.22), carWindowMat);
+    mWindows.position.y = 0.22;
+    extraMailCar.add(mWindows);
+    const mRoof = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.04, 0.24), creamPaperMat);
+    mRoof.position.y = 0.33;
+    extraMailCar.add(mRoof);
+    const hollyKiss = prepareKissCutCanvas(drawHollyWreathCanvas(), {
+      maxSize: 160,
+      marginPx: 4,
+      isIsolatedOnWhite: false,
+    });
+    const mHolly = buildExtrudedCardstockMesh(hollyKiss, grain, {
+      width: 0.16,
+      height: 0.16,
+      thickness: 0.015,
+      gridRes: 24,
+    });
+    mHolly.position.set(0, 0.42, 0);
+    extraMailCar.add(mHolly);
+    addWheels(extraMailCar, 0.16);
+    extraMailCar.visible = false;
+    trackGroup.add(extraMailCar);
+    trainCars.push(extraMailCar);
   }
 
   // --- PIECE 7 (Moment VIII): Village Square Wreath Kiosk (AI Watercolour!) & Festoon Lamps ---
+  let kioskPivot!: THREE.Group;
   {
     // Placed in the west meadow green (x = -4.95, z = 3.72) so it NEVER occludes the Postbox (-3.48, 1.62)!
     const kx = -4.95;
     const kz = 3.72;
     const { anchor, pivot, gy } = makeHingedAssembly(7, kx, kz);
     pivot.rotation.y = 0.24;
+    kioskPivot = pivot;
 
     const kioskKiss = prepareKissCutCanvas(marketStallImg, {
       maxSize: 640,
@@ -927,6 +991,7 @@ export async function buildVillageWorld(
 
   // --- PIECE 8 (Moment IX): Finch & Son Toymakers + Rocking-Horse Curiosity ---
   let rockingHorseMesh: THREE.Object3D;
+  let toymakerHost!: BuildingHostHandle;
   {
     const tx = 5.48;
     const tz = -0.24;
@@ -936,6 +1001,7 @@ export async function buildVillageWorld(
     const toymaker = buildPopUpBuilding(toymakerImg, 3.84, '#778da3', '#334052');
     toymaker.group.position.y = -0.008;
     pivot.add(toymaker.group);
+    toymakerHost = { group: toymaker.group, width: toymaker.width, height: toymaker.height, momentIndex: 8, pivot };
 
     // Curiosity #14: Animated dapple rocking horse gleaming inside/in front of bay window
     const horseKiss = prepareKissCutCanvas(drawCuriosityVignetteCanvas('rockingHorse'), {
@@ -974,6 +1040,7 @@ export async function buildVillageWorld(
   // --- PIECE 9 (Moment X): St. Jude's Stone Tea-House & Bell-Cote + Bronze Bell Curiosity ---
   let bronzeBellPivot: THREE.Group;
   const bellRings: THREE.Mesh[] = [];
+  let chapelHost!: BuildingHostHandle;
   {
     const sx = 8.22;
     const sz = 0.52;
@@ -983,6 +1050,7 @@ export async function buildVillageWorld(
     const chapel = buildPopUpBuilding(chapelImg, 4.12, '#c5ae87', '#394657');
     chapel.group.position.y = -0.008;
     pivot.add(chapel.group);
+    chapelHost = { group: chapel.group, width: chapel.width, height: chapel.height, momentIndex: 9, pivot };
 
     // Curiosity #15: Expanding golden paper chime rings around the watercolour bell-cote arch
     bronzeBellPivot = new THREE.Group();
@@ -1026,10 +1094,12 @@ export async function buildVillageWorld(
   // --- PIECE 10 (Moment XI): Frozen Village Skating Pond & Figure-Eight Skaters ---
   let skatersGroup: THREE.Group;
   let skatersCardMesh: THREE.Object3D;
+  let pondPivot!: THREE.Group;
   {
     const px = 3.25;
     const pz = 3.82;
     const { pivot, gy } = makeHingedAssembly(10, px, pz);
+    pondPivot = pivot;
 
     const pondTex = new THREE.CanvasTexture(drawSkatingPondCanvas());
     pondTex.colorSpace = THREE.SRGBColorSpace;
@@ -1166,6 +1236,21 @@ export async function buildVillageWorld(
     streetKerbsHinge,
     momentPieces,
     curiosityTargets,
+    adventHosts: {
+      bakery: bakeryHost,
+      clockhouse: clockhouseHost,
+      toymaker: toymakerHost,
+      chapel: chapelHost,
+      kioskPivot,
+      pondPivot,
+      hillsHinge: horizonHillsHinge,
+      hillsMomentGroup: momentPieces[3],
+      foxMomentGroup: momentPieces[4],
+      foxImg,
+    },
+    setExtraMailCarVisible(visible: boolean) {
+      extraMailCar.visible = visible;
+    },
     setPieceUnfold,
     setHorizonFold(factor: number) {
       applyHingeFoldTransform(horizonHillsHinge, factor);
@@ -1204,10 +1289,11 @@ export async function buildVillageWorld(
           trainPhase = (trainPhase + dt * 0.068 * speedMult) % 1;
         }
 
-        const carOffsets = [0, -0.025, -0.049];
+        const carOffsets = [0, -0.025, -0.049, -0.073];
         for (let c = 0; c < trainCars.length; c++) {
-          sampleTrainTrack(trainPhase + carOffsets[c], _p, _tan);
           const car = trainCars[c];
+          if (!car.visible) continue;
+          sampleTrainTrack(trainPhase + carOffsets[c], _p, _tan);
           car.position.copy(_p);
           // Train local +X points forward along tangent (_tan.x, 0, _tan.z)
           car.rotation.y = Math.atan2(-_tan.z, _tan.x);

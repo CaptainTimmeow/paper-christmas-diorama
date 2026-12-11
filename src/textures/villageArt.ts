@@ -465,6 +465,12 @@ export function paintProgressivePostcardCanvas(
     ctx.fillText("KING'S RD", px, py - 5 * s);
     ctx.fillText('25 DEC', px, py + 6 * s);
 
+    if (config.editionMark === 'christmasDay') {
+      ctx.fillStyle = '#8c2a23';
+      ctx.font = `600 ${Math.round(7 * s)}px Inter, sans-serif`;
+      ctx.fillText('CHRISTMAS DAY · 25 DEC', px, py + 36 * s);
+    }
+
     for (let wy = -10; wy <= 10; wy += 10) {
       ctx.beginPath();
       ctx.moveTo(px + 24 * s, py + wy * s);
@@ -497,6 +503,12 @@ export function paintProgressivePostcardCanvas(
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+
+  if (config.isReply) {
+    ctx.fillStyle = '#8c2a23';
+    ctx.font = `600 ${Math.round(11 * s)}px Inter, sans-serif`;
+    ctx.fillText('IN REPLY', w / 2, 148 * s);
+  }
 
   // Piece II (bit 1): Recipient Name / Salutation
   if (hasBit(1) || config.recipient.trim().length > 0) {

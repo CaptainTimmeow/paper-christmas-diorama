@@ -48,6 +48,10 @@ import {
   type CuriosityTarget,
   type VillageWorldHandles,
 } from './buildVillageWorld';
+import { buildAdventCalendar, type AdventCalendarHandles } from './buildAdventCalendar';
+import { buildAdventAdditions, type AdventAdditionsHandles } from './buildAdventAdditions';
+import { buildReplyWindows, type ReplyWindowsHandles } from './buildReplyWindows';
+import { getAdventState } from '../state/advent';
 import { DEFAULT_CARD_CONFIG, type CardConfig } from '../state/cardCustomization';
 import type { CuriosityId } from '../state/curiosities';
 
@@ -97,6 +101,9 @@ export interface WorkshopSceneHandles {
   root: THREE.Group;
   lighting: LightingHandles;
   village: VillageWorldHandles;
+  adventCalendar: AdventCalendarHandles;
+  adventAdditions: AdventAdditionsHandles;
+  replyWindows: ReplyWindowsHandles;
   groundRegistry: GroundAuditEntry[];
   // Opening pop-up book elements
   openingBookGroup: THREE.Group;
@@ -154,6 +161,7 @@ export interface WorkshopSceneHandles {
   updateBursts: (dt: number) => void;
   updateGreetingCardTexture: (config: CardConfig) => void;
   updatePosterEdition: (edition: 0 | 1 | 2) => void;
+  triggerChimneyParcelDrop: (fromPos: THREE.Vector3, chimneyTop: THREE.Vector3) => void;
 }
 
 function findPrimaryCanvasTexture(obj: THREE.Object3D): THREE.CanvasTexture | null {
@@ -1860,6 +1868,82 @@ export async function buildWorkshopPopUp(
   curiosityTargets.push(...village.curiosityTargets);
 
   // =========================================================================
+  // 8b. WINTERLIGHT v4: EAST-WALL ADVENT CALENDAR, 25 ADDITIONS & REPLY WINDOWS
+  // =========================================================================
+  const initAdventState = getAdventState();
+  const adventCalendar = buildAdventCalendar(
+    workshopGroup,
+    grain,
+    initAdventState.today,
+    initAdventState.inSeason,
+  );
+  const adventAdditions = await buildAdventAdditions(
+    root,
+    workshopGroup,
+    village,
+    grain,
+    groundSys,
+    lighting,
+    {
+      postboxGroup,
+      postboxHeight: postboxH,
+      leftOuterTree,
+      rightOuterTree,
+      wrenKiss,
+      isMobileTier,
+    },
+  );
+  const replyWindows = buildReplyWindows(village.adventHosts, grain);
+  if (isMobileTier) {
+    replyWindows.disableShadows();
+  }
+
+  // Pool for Christmas Eve sleigh chimney parcel drops
+  const chimneyDropPool: Array<{
+    mesh: THREE.Object3D;
+    from: THREE.Vector3;
+    to: THREE.Vector3;
+    age: number;
+    active: boolean;
+    burstDone: boolean;
+  }> = [];
+  for (let i = 0; i < 6; i++) {
+    const pKiss = prepareKissCutCanvas(drawMiniParcelCanvas((i % 3) as 0 | 1 | 2), {
+      maxSize: 180,
+      marginPx: 4,
+      isIsolatedOnWhite: false,
+    });
+    const pMesh = buildExtrudedCardstockMesh(pKiss, grain, {
+      width: 0.24,
+      height: 0.24,
+      thickness: 0.02,
+      gridRes: 24,
+    });
+    pMesh.visible = false;
+    root.add(pMesh);
+    chimneyDropPool.push({
+      mesh: pMesh,
+      from: new THREE.Vector3(),
+      to: new THREE.Vector3(),
+      age: 0,
+      active: false,
+      burstDone: false,
+    });
+  }
+
+  const triggerChimneyParcelDrop = (fromPos: THREE.Vector3, chimneyTop: THREE.Vector3) => {
+    const slot = chimneyDropPool.find((d) => !d.active) ?? chimneyDropPool[0];
+    slot.from.copy(fromPos);
+    slot.to.copy(chimneyTop);
+    slot.age = 0;
+    slot.active = true;
+    slot.burstDone = false;
+    slot.mesh.visible = true;
+    slot.mesh.position.copy(fromPos);
+    slot.mesh.scale.setScalar(1);
+  };
+
+  // =========================================================================
   // 9. SINGLE-DRAW-CALL INSTANCED SNOWFALL + REUSABLE BURST PARTICLE POOL
   // =========================================================================
   const flakeDotCanvas = document.createElement('canvas');
@@ -1994,6 +2078,27 @@ export async function buildWorkshopPopUp(
       p.mesh.rotation.z += p.spin * dt;
       const fade = 1 - Math.pow(p.age / p.life, 2);
       p.mesh.scale.setScalar(Math.max(0.01, fade));
+    }
+
+    for (const d of chimneyDropPool) {
+      if (!d.active) continue;
+      d.age += dt;
+      const u = Math.min(1, d.age / 0.8);
+      d.mesh.position.lerpVectors(d.from, d.to, u * u);
+      d.mesh.position.y += Math.sin(u * Math.PI) * 0.35;
+      d.mesh.rotation.z = Math.sin(u * Math.PI * 2) * 0.25;
+      if (u > 0.72) {
+        const s = 1 - (u - 0.72) / 0.28;
+        d.mesh.scale.setScalar(Math.max(0.01, s));
+        if (!d.burstDone) {
+          d.burstDone = true;
+          spawnBurst(d.to, 'star', 8);
+        }
+      }
+      if (u >= 1) {
+        d.active = false;
+        d.mesh.visible = false;
+      }
     }
   };
 
@@ -2228,6 +2333,9 @@ export async function buildWorkshopPopUp(
     root,
     lighting,
     village,
+    adventCalendar,
+    adventAdditions,
+    replyWindows,
     groundRegistry: groundSys.registry,
     openingBookGroup,
     setOpeningVisuals,
@@ -2272,5 +2380,6 @@ export async function buildWorkshopPopUp(
     updateBursts,
     updateGreetingCardTexture,
     updatePosterEdition,
+    triggerChimneyParcelDrop,
   };
 }
